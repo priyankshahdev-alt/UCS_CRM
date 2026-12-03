@@ -54,7 +54,138 @@ async function logSend(row) {
   }
 }
 
+// An HR user can be given a WhatsApp number in the Sessions access dialog. When
+// one is granted directly to that worker, HR letters and texts go out through
+// that live OpenWA session instead of the Cloud API account.
+async function openwaSessionForWorker(workerId) {
+  if (!workerId) return null;
+  try {
+    const { rows } = await db._pool.query(
+      `SELECT n.session_id
+         FROM whatsapp_number_members m
+         JOIN whatsapp_numbers n ON n.id = m.number_id
+        WHERE m.worker_id = $1
+          AND n.session_id IS NOT NULL
+          AND n.retired_at IS NULL
+        ORDER BY (m.ngo_id IS NULL) DESC, m.created_at ASC
+        LIMIT 1`,
+      [workerId],
+    );
+    return rows[0]?.session_id || null;
+  } catch {
+    return null;
+  }
+}
+
+async function sendOpenwaMessage(sessionId, kind, payload) {
+  const baseUrl = String(process.env.OPENWA_GATEWAY_URL || process.env.OPENWA_URL || '').replace(/\/+$/, '');
+  const apiKey = String(process.env.OPENWA_GATEWAY_API_KEY || process.env.OPENWA_API_KEY || '');
+  if (!baseUrl) throw new Error('The OpenWA gateway is not configured.');
+  const response = await fetch(
+    `${baseUrl}/api/sessions/${encodeURIComponent(sessionId)}/messages/${kind}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(apiKey ? { 'X-API-Key': apiKey } : {}),
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(25000),
+    },
+  );
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(body?.message || `OpenWA send failed (${response.status})`);
+  }
+  return {
+    waMessageId:
+      body?.id || body?.messageId || body?.message?.id || body?.key?.id || null,
+    mode: 'openwa',
+    sessionId,
+  };
+}
+
+/**
+ * Try the worker's directly granted OpenWA number. Returns null when no number is
+ * assigned (the caller falls back to the Cloud API), or a response/error object.
+ */
+async function tryOpenwaForHr(req, recipient, channel, payload) {
+  const sessionId = await openwaSessionForWorker(req.user?.id);
+  if (!sessionId) return null;
+
+  const chatId = `${normalizeHrPhone(recipient.phone)}@c.us`;
+  const bodyPreview = preview(
+    channel === 'document' ? payload.caption || payload.letter_type : payload.text,
+  );
+  const baseLog = {
+    worker_id: recipient.id,
+    worker_name: recipient.name,
+    channel,
+    ...(channel === 'text'
+      ? { message_key: payload.message_key || null }
+      : { letter_type: payload.letter_type || null }),
+    body_preview: bodyPreview,
+    to_phone: normalizeHrPhone(recipient.phone),
+    whatsapp_account_id: null,
+    sent_by: req.user?.id ? String(req.user.id) : null,
+  };
+
+  try {
+    const result =
+      channel === 'document'
+        ? await sendOpenwaMessage(sessionId, 'send-document', {
+            chatId,
+            base64: String(payload.pdf_base64 || '').replace(/^data:[^;]+;base64,/, ''),
+            mimetype: 'application/pdf',
+            filename: `${payload.letter_type || 'letter'}.pdf`,
+            ...(payload.caption ? { caption: payload.caption } : {}),
+          })
+        : await sendOpenwaMessage(sessionId, 'send-text', {
+            chatId,
+            text: String(payload.text || ''),
+          });
+
+    const log = await logSend({
+      ...baseLog,
+      wa_message_id: result.waMessageId,
+      send_mode: 'openwa',
+      status: 'sent',
+    });
+    return {
+      success: true,
+      send_mode: 'openwa',
+      wa_message_id: result.waMessageId,
+      session_id: sessionId,
+      log,
+    };
+  } catch (error) {
+    await logSend({
+      ...baseLog,
+      send_mode: 'openwa',
+      status: 'failed',
+      error_message: error?.message || 'OpenWA send failed',
+    });
+    return {
+      __error: true,
+      status: 502,
+      message: error?.message || 'Could not send from the assigned WhatsApp number',
+      code: 'openwa_send_failed',
+    };
+  }
+}
+
 export async function accountStatus(req, res) {
+  const sessionId = await openwaSessionForWorker(req.user?.id);
+  if (sessionId) {
+    return res.json({
+      ready: true,
+      provider: 'openwa',
+      account: 'OpenWA',
+      session_id: sessionId,
+      letter_template: null,
+      warning_template: null,
+    });
+  }
   const status = await getHrAccountStatus();
   return res.json(status);
 }
@@ -65,11 +196,25 @@ export async function sendText(req, res) {
     return res.status(400).json({ message: 'Message text is required' });
   }
 
-  let account;
   let recipient;
   try {
-    account = await resolveHrAccount();
     recipient = requireRecipient(await resolveRecipient(worker_id, worker_name));
+  } catch (error) {
+    return res.status(error.status || 400).json({ message: error.message, code: error.code });
+  }
+
+  const openwa = await tryOpenwaForHr(req, recipient, 'text', {
+    text: String(text),
+    message_key,
+  });
+  if (openwa?.success) return res.json(openwa);
+  if (openwa?.__error) {
+    return res.status(openwa.status || 502).json({ message: openwa.message, code: openwa.code });
+  }
+
+  let account;
+  try {
+    account = await resolveHrAccount();
   } catch (error) {
     return res.status(error.status || 400).json({ message: error.message, code: error.code });
   }
@@ -115,11 +260,26 @@ export async function sendLetter(req, res) {
     return res.status(400).json({ message: 'The letter PDF is required' });
   }
 
-  let account;
   let recipient;
   try {
-    account = await resolveHrAccount();
     recipient = requireRecipient(await resolveRecipient(worker_id, worker_name));
+  } catch (error) {
+    return res.status(error.status || 400).json({ message: error.message, code: error.code });
+  }
+
+  const openwa = await tryOpenwaForHr(req, recipient, 'document', {
+    pdf_base64,
+    letter_type,
+    caption,
+  });
+  if (openwa?.success) return res.json(openwa);
+  if (openwa?.__error) {
+    return res.status(openwa.status || 502).json({ message: openwa.message, code: openwa.code });
+  }
+
+  let account;
+  try {
+    account = await resolveHrAccount();
   } catch (error) {
     return res.status(error.status || 400).json({ message: error.message, code: error.code });
   }
@@ -183,6 +343,11 @@ export async function history(req, res) {
 // inside the 24-hour window — which decides if the send can go out free-form.
 export async function serviceWindow(req, res) {
   try {
+    const sessionId = await openwaSessionForWorker(req.user?.id);
+    if (sessionId) {
+      // OpenWA sends are not limited by Meta's 24-hour service window.
+      return res.json({ within_window: true, last_inbound_at: null, provider: 'openwa' });
+    }
     const account = await resolveHrAccount();
     const { withinWindow, lastInboundAt } = await isWithinServiceWindow(req.query.phone, account.id);
     return res.json({ within_window: withinWindow, last_inbound_at: lastInboundAt });

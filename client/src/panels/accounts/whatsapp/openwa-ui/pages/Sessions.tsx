@@ -419,13 +419,24 @@ export function Sessions() {
 
       // The NGO + teams chosen in the create dialog are stored CRM-side against the
       // new session, so the number is reachable the moment the QR is scanned.
-      if (createNgo) {
-        const ngoId = createNgo;
-        const teams = createTeams;
+      if (createDepartment) {
+        const department = createDepartment;
+        const mode = createMode;
+        const ngoId = department === 'FRO' ? createNgo : undefined;
+        const workerIds = createWorkerIds;
+        const teams = mode === 'team' ? createTeams : [];
         setCreateNgo('');
         setCreateTeams([]);
+        setCreateWorkerIds([]);
         void openwaAssignmentsApi
-          .assign({ sessionId: newSession.id, sessionName: newSession.name, ngoId, teams })
+          .replaceAccess(newSession.id, {
+            sessionName: newSession.name,
+            department,
+            mode,
+            ngoId,
+            workerIds,
+            teams,
+          })
           .then(reloadAssignments)
           .catch((err) =>
             toast.error('Assignment failed', err instanceof Error ? err.message : undefined),
@@ -1116,6 +1127,8 @@ export function Sessions() {
     const list = assignments[sessionId] || [];
     const teams = list.flatMap(row => row.teams || []);
     if (teams.length) return [...new Set(teams)];
+    const departments = list.flatMap(row => row.departments || []);
+    if (departments.length) return [...new Set(departments)];
     // A number that still uses the old station model: its stations are the access.
     return [
       ...new Set(
@@ -1330,7 +1343,11 @@ export function Sessions() {
   useEffect(() => {
     if (!showCreateModal) return;
     const ngo = assignMeta.ngos.find(item => item.id === createNgo);
-    const source = createTeams[0] || ngo?.code || ngo?.name || 'WA';
+    const source =
+      createTeams[0] ||
+      ngo?.code ||
+      ngo?.name ||
+      (createDepartment !== 'FRO' ? createDepartment : 'WA');
     const prefix = String(source).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 30) || 'WA';
     let candidate = '';
     for (let attempt = 0; attempt < 25; attempt += 1) {
@@ -1344,8 +1361,16 @@ export function Sessions() {
   const createProxyInvalid = useProxy && !isValidProxyUrl(createProxyUrl.trim());
   // Shared by the Create button and the name field's Enter key, which would otherwise post a name
   // the button refuses, or post the same name twice while the first create is in flight.
+  const createAccessReady =
+    createDepartment === 'FRO'
+      ? Boolean(createNgo) &&
+        (createMode === 'team' ? createTeams.length > 0 : createWorkerIds.length > 0)
+      : createMode === 'all' || createWorkerIds.length > 0;
   const createDisabled =
-    creating || !canCreateSession(newSessionName, existingSessionNames) || createProxyInvalid || !createNgo;
+    creating ||
+    !canCreateSession(newSessionName, existingSessionNames) ||
+    createProxyInvalid ||
+    !createAccessReady;
 
   if (loading) {
     return (
@@ -1472,48 +1497,103 @@ export function Sessions() {
           }
         >
           <div className="form-field">
-            <label htmlFor="sess-ngo">NGO *</label>
+            <label htmlFor="sess-department">Department *</label>
             <select
-              id="sess-ngo"
-              value={createNgo}
+              id="sess-department"
+              value={createDepartment}
               onChange={e => {
-                setCreateNgo(e.target.value);
-                // Teams belong to the previous NGO's counts; a fresh pick starts clean.
+                const department = e.target.value;
+                setCreateDepartment(department);
+                setCreateMode(department === 'FRO' ? 'team' : 'single');
+                setCreateWorkerIds([]);
                 setCreateTeams([]);
+                if (department !== 'FRO') setCreateNgo('');
               }}
               disabled={creating}
             >
-              <option value="">Select an NGO</option>
-              {assignMeta.ngos.map(ngo => (
-                <option key={ngo.id} value={ngo.id}>
-                  {ngo.name}
-                </option>
-              ))}
+              <option value="FRO">FRO</option>
+              {[...new Set(assignMeta.departments)]
+                .filter(department => String(department).toUpperCase() !== 'FRO')
+                .map(department => (
+                  <option key={department} value={department}>
+                    {department}
+                  </option>
+                ))}
             </select>
-            {assignMetaStatus === 'error' && (
-              <p className="input-error">
-                Could not load NGOs.{' '}
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => void loadAssignMeta()}
-                  disabled={assignMetaStatus === 'loading'}
-                >
-                  Retry
-                </button>
-              </p>
-            )}
-            {assignMetaStatus === 'loading' && assignMeta.ngos.length === 0 && (
-              <p className="input-hint">Loading NGOs…</p>
-            )}
-            {assignMetaStatus === 'ready' && assignMeta.ngos.length === 0 && (
-              <p className="input-error">No active NGOs found. Add an NGO first.</p>
-            )}
           </div>
 
-          {/* Assignment while creating: pick the NGO above, tick the teams here. The
-              number is reachable as soon as the QR scan links it. */}
-          {createNgo && (
+          <div className="form-field">
+            <label htmlFor="sess-mode">Mode *</label>
+            <select
+              id="sess-mode"
+              value={createMode}
+              onChange={e => {
+                const mode = e.target.value as 'single' | 'multiple' | 'team' | 'all';
+                setCreateMode(mode);
+                setCreateWorkerIds([]);
+                if (mode !== 'team') setCreateTeams([]);
+              }}
+              disabled={creating}
+            >
+              {createDepartment === 'FRO' ? (
+                <>
+                  <option value="team">Team assignment</option>
+                  <option value="single">Single FRO</option>
+                  <option value="multiple">Multiple FROs</option>
+                </>
+              ) : (
+                <>
+                  <option value="single">Single member</option>
+                  <option value="multiple">Multiple members</option>
+                  <option value="all">All members</option>
+                </>
+              )}
+            </select>
+          </div>
+
+          {createDepartment === 'FRO' && (
+            <div className="form-field">
+              <label htmlFor="sess-ngo">NGO *</label>
+              <select
+                id="sess-ngo"
+                value={createNgo}
+                onChange={e => {
+                  setCreateNgo(e.target.value);
+                  // Teams belong to the previous NGO's counts; a fresh pick starts clean.
+                  setCreateTeams([]);
+                }}
+                disabled={creating}
+              >
+                <option value="">Select an NGO</option>
+                {assignMeta.ngos.map(ngo => (
+                  <option key={ngo.id} value={ngo.id}>
+                    {ngo.name}
+                  </option>
+                ))}
+              </select>
+              {assignMetaStatus === 'error' && (
+                <p className="input-error">
+                  Could not load NGOs.{' '}
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => void loadAssignMeta()}
+                    disabled={assignMetaStatus === 'loading'}
+                  >
+                    Retry
+                  </button>
+                </p>
+              )}
+              {assignMetaStatus === 'loading' && assignMeta.ngos.length === 0 && (
+                <p className="input-hint">Loading NGOs…</p>
+              )}
+              {assignMetaStatus === 'ready' && assignMeta.ngos.length === 0 && (
+                <p className="input-error">No active NGOs found. Add an NGO first.</p>
+              )}
+            </div>
+          )}
+
+          {createDepartment === 'FRO' && createMode === 'team' && createNgo && (
             <div className="form-field">
               <label>Teams</label>
               <div className="assign-station-grid">
@@ -1560,6 +1640,62 @@ export function Sessions() {
                 station will see this number.
               </p>
             </div>
+          )}
+
+          {(createMode === 'single' || createMode === 'multiple') && (
+            <div className="form-field">
+              <label>Members</label>
+              <div className="assign-station-grid">
+                {createDepartmentWorkers.length === 0 ? (
+                  <p className="input-hint" style={{ gridColumn: '1 / -1' }}>
+                    No active {createDepartment} members.
+                  </p>
+                ) : (
+                  createDepartmentWorkers.map(worker => {
+                    const checked = createWorkerIds.includes(worker.id);
+                    return (
+                      <label
+                        key={worker.id}
+                        className={`assign-station-card ${checked ? 'checked' : ''}`}
+                      >
+                        <span className="assign-station-info">
+                          <span className="assign-station-name">
+                            {worker.name || worker.login_id || worker.id}
+                          </span>
+                          <span className="assign-station-fro">
+                            {worker.login_id ? worker.login_id : 'Member'}
+                            {worker.team ? ` · ${worker.team}` : ''}
+                          </span>
+                        </span>
+                        <input
+                          type={createMode === 'single' ? 'radio' : 'checkbox'}
+                          name="create-worker"
+                          checked={checked}
+                          disabled={creating}
+                          onChange={event => {
+                            if (createMode === 'single') {
+                              setCreateWorkerIds([worker.id]);
+                              return;
+                            }
+                            setCreateWorkerIds(current =>
+                              event.target.checked
+                                ? [...new Set([...current, worker.id])]
+                                : current.filter(id => id !== worker.id),
+                            );
+                          }}
+                        />
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )}
+
+          {createMode === 'all' && (
+            <p className="input-hint">
+              Every active {createDepartment} member gets access to this number.
+            </p>
           )}
 
           <div className="form-field">
@@ -2235,87 +2371,6 @@ export function Sessions() {
               </select>
             </div>
           )}
-          <div className="assign-ngo-row">
-            <span className="assign-ngo-label">Department</span>
-            <select
-              className="assign-ngo-select"
-              value={assignDepartment}
-              onChange={(event) => {
-                const department = event.target.value;
-                setAssignDepartment(department);
-                setAssignMode(department === 'FRO' ? 'team' : 'single');
-                setAssignWorkerIds([]);
-                setAssignTeams([]);
-                if (department !== 'FRO') setAssignNgo('');
-              }}
-              disabled={assignSaving}
-            >
-              <option value="FRO">FRO</option>
-              {[...new Set(assignMeta.departments)]
-                .filter((department) => String(department).toUpperCase() !== 'FRO')
-                .map((department) => (
-                  <option key={department} value={department}>
-                    {department}
-                  </option>
-                ))}
-            </select>
-          </div>
-
-          <div className="assign-ngo-row">
-            <span className="assign-ngo-label">Mode</span>
-            <select
-              className="assign-ngo-select"
-              value={assignMode}
-              onChange={(event) => {
-                const mode = event.target.value as 'single' | 'multiple' | 'team' | 'all';
-                setAssignMode(mode);
-                setAssignWorkerIds([]);
-                if (mode !== 'team') setAssignTeams([]);
-              }}
-              disabled={assignSaving}
-            >
-              {assignDepartment === 'FRO' ? (
-                <>
-                  <option value="team">Team assignment</option>
-                  <option value="single">Single FRO</option>
-                  <option value="multiple">Multiple FROs</option>
-                </>
-              ) : (
-                <>
-                  <option value="single">Single member</option>
-                  <option value="multiple">Multiple members</option>
-                  <option value="all">All members</option>
-                </>
-              )}
-            </select>
-          </div>
-
-          {assignDepartment === 'FRO' && (
-            <div className="assign-ngo-row">
-              <span className="assign-ngo-label">NGO</span>
-              <select
-                className="assign-ngo-select"
-                value={assignNgo}
-                onChange={(event) => selectAssignNgo(event.target.value)}
-                disabled={assignSaving}
-              >
-                <option value="" disabled>
-                  Select NGO…
-                </option>
-                {assignNgo && !assignMeta.ngos.some((ngo) => ngo.id === assignNgo) && (
-                  <option value={assignNgo}>
-                    {(assignments[assignTarget.id] || [])[0]?.ngo_name || 'Current NGO'}
-                  </option>
-                )}
-                {assignMeta.ngos.map((ngo) => (
-                  <option key={ngo.id} value={ngo.id}>
-                    {ngo.name || ngo.code || ngo.id}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
           {cloneCandidates.length > 0 && (
             <div
               style={{
@@ -2370,18 +2425,21 @@ export function Sessions() {
             <div className="assign-existing" aria-live="polite">
               {(assignments[assignTarget.id] || []).map((row) => {
                 const access = [
+                  ...(row.departments || []),
                   ...(row.teams || []),
                   ...(row.stations || (row.station ? [row.station] : [])),
                 ];
                 return (
                   <button
-                    key={row.ngo_id}
+                    key={row.ngo_id || row.departments?.join(',') || 'department'}
                     type="button"
                     className={`assign-existing-row ${row.ngo_id === assignNgo ? 'active' : ''}`}
                     onClick={() => selectAssignNgo(row.ngo_id)}
                     disabled={assignSaving}
                   >
-                    <span className="assign-existing-ngo">{row.ngo_name || row.ngo_id}</span>
+                    <span className="assign-existing-ngo">
+                      {row.ngo_name || row.departments?.join(' · ') || row.ngo_id || 'Department'}
+                    </span>
                     <span className="assign-existing-teams">
                       {access.length ? access.join(' · ') : 'No access'}
                     </span>

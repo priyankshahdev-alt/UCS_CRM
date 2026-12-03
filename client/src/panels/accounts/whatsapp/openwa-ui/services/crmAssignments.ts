@@ -10,6 +10,13 @@ export interface OpenwaAssignment {
   ngo_name?: string | null;
   /** One row per (session, NGO); these are every team on that row. */
   teams?: string[];
+  /** Direct department grants, e.g. ["HR"]. */
+  departments?: string[];
+  members?: Array<{
+    name?: string | null;
+    loginId?: string | null;
+    department?: string | null;
+  }>;
   /** Legacy station rows still attached to the same NGO. */
   stations?: string[];
   /** First legacy station, kept for older callers. */

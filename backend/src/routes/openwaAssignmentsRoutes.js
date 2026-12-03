@@ -357,6 +357,49 @@ router.get('/', requireAdmin, async (req, res) => {
     }
 
     const grouped = groupAssignmentRows(data || [], teamRows);
+
+    // Direct department grants (HR, Accounts, …) are not teams. Surface them so
+    // the Sessions list can show "HR" instead of a stale NGO/team.
+    try {
+      const { rows: memberRows } = await db._pool.query(
+        `SELECT n.session_id, m.department, w.name, w.login_id
+           FROM whatsapp_number_members m
+           JOIN whatsapp_numbers n ON n.id = m.number_id
+           LEFT JOIN workers w ON w.id = m.worker_id
+          WHERE n.session_id IS NOT NULL AND m.ngo_id IS NULL
+          ORDER BY m.created_at ASC`,
+      );
+      const bySession = new Map(grouped.map((row) => [row.session_id, row]));
+      for (const member of memberRows) {
+        let row = bySession.get(member.session_id);
+        if (!row) {
+          row = {
+            session_id: member.session_id,
+            session_name: null,
+            ngo_id: null,
+            teams: [],
+            stations: [],
+            departments: [],
+            members: [],
+          };
+          grouped.push(row);
+          bySession.set(member.session_id, row);
+        }
+        row.departments = row.departments || [];
+        row.members = row.members || [];
+        if (member.department && !row.departments.includes(member.department)) {
+          row.departments.push(member.department);
+        }
+        row.members.push({
+          name: member.name || null,
+          loginId: member.login_id || null,
+          department: member.department || null,
+        });
+      }
+    } catch {
+      // The member table is created on boot; old deployments keep team rows.
+    }
+
     const ngos = await ngoNameMap(grouped.map((row) => row.ngo_id));
     const stationOwner = new Map(
       stations.map((row) => [stationKey(row.ngo_id, row.station), row]),
@@ -679,6 +722,11 @@ router.put('/:sessionId/access', requireAdmin, async (req, res) => {
         if (invalid) return res.status(400).json({ message: `${invalid} is not a configured team` });
 
         await replaceNumberTeams(number.id, ngoId, teams, actorId);
+        // A FRO team assignment replaces any department access on this number.
+        await db._pool.query(
+          'DELETE FROM whatsapp_number_members WHERE number_id = $1 AND ngo_id IS NULL',
+          [number.id],
+        );
         // Teams replace every other grant for this number + NGO.
         await db._pool.query(
           'DELETE FROM whatsapp_number_members WHERE number_id = $1 AND ngo_id = $2',
@@ -711,6 +759,10 @@ router.put('/:sessionId/access', requireAdmin, async (req, res) => {
 
         // Single/multiple replaces team access for this number + NGO.
         await db.from('whatsapp_number_teams').delete().eq('number_id', number.id).eq('ngo_id', ngoId);
+        await db._pool.query(
+          'DELETE FROM whatsapp_number_members WHERE number_id = $1 AND ngo_id IS NULL',
+          [number.id],
+        );
         await db._pool.query(
           'DELETE FROM whatsapp_number_stations WHERE number_id = $1 AND ngo_id = $2',
           [number.id, ngoId],
@@ -771,8 +823,15 @@ router.put('/:sessionId/access', requireAdmin, async (req, res) => {
         }
       }
 
-      // A department save replaces only that department's direct grants; FRO
-      // team/member access on the same number is left untouched.
+      // A department assignment owns the number: clear the FRO team/station/legacy
+      // access so the list cannot keep showing a previous NGO + team.
+      await db.from('whatsapp_number_teams').delete().eq('number_id', number.id);
+      await db._pool.query(
+        'DELETE FROM whatsapp_number_stations WHERE number_id = $1',
+        [number.id],
+      );
+      await db.from('whatsapp_session_assignments').delete().eq('session_id', sessionId);
+      // A department save replaces only that department's direct grants.
       await db._pool.query(
         `DELETE FROM whatsapp_number_members
           WHERE number_id = $1 AND ngo_id IS NULL
