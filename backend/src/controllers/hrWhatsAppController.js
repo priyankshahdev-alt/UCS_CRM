@@ -67,11 +67,36 @@ async function openwaSessionForWorker(workerId) {
         WHERE m.worker_id = $1
           AND n.session_id IS NOT NULL
           AND n.retired_at IS NULL
-        ORDER BY (m.ngo_id IS NULL) DESC, m.created_at ASC
-        LIMIT 1`,
+        ORDER BY (m.ngo_id IS NULL) DESC, m.created_at ASC`,
       [workerId],
     );
-    return rows[0]?.session_id || null;
+    if (rows.length === 0) return null;
+
+    // Prefer a session the gateway still has ACTIVE. A worker can hold several
+    // grants over time (an old number plus the replacement); the oldest is not
+    // always the live one, and sending to a deleted session fails.
+    let active = new Set();
+    try {
+      const baseUrl = String(process.env.OPENWA_GATEWAY_URL || process.env.OPENWA_URL || '').replace(/\/+$/, '');
+      const apiKey = String(process.env.OPENWA_GATEWAY_API_KEY || process.env.OPENWA_API_KEY || '');
+      if (baseUrl) {
+        const response = await fetch(`${baseUrl}/api/sessions`, {
+          headers: { Accept: 'application/json', ...(apiKey ? { 'X-API-Key': apiKey } : {}) },
+          signal: AbortSignal.timeout(4000),
+        });
+        const payload = await response.json().catch(() => null);
+        const list = Array.isArray(payload) ? payload : payload?.data || [];
+        active = new Set(
+          (Array.isArray(list) ? list : [])
+            .filter((session) => session?.id && !['failed', 'disconnected'].includes(String(session.status)))
+            .map((session) => session.id),
+        );
+      }
+    } catch {
+      // Gateway read failed: keep the stored order and let the send report it.
+    }
+
+    return (rows.find((row) => active.has(row.session_id)) || rows[0])?.session_id || null;
   } catch {
     return null;
   }
@@ -267,10 +292,21 @@ export async function sendLetter(req, res) {
     return res.status(error.status || 400).json({ message: error.message, code: error.code });
   }
 
+  const finalCaption =
+    letter_type === 'Offer letter'
+      ? [
+          `Dear ${recipient.name || 'Employee'},`,
+          'Please find your appointment letter attached below. Kindly review the document and acknowledge receipt.',
+          'We are pleased to welcome you to our organisation and look forward to a positive and successful association.',
+          'Best Regards,',
+          'HR Team',
+        ].join('\n\n')
+      : caption;
+
   const openwa = await tryOpenwaForHr(req, recipient, 'document', {
     pdf_base64,
     letter_type,
-    caption,
+    caption: finalCaption,
   });
   if (openwa?.success) return res.json(openwa);
   if (openwa?.__error) {
@@ -287,7 +323,7 @@ export async function sendLetter(req, res) {
   try {
     const result = await sendHrLetterPdf(
       recipient.phone,
-      { pdfBase64: pdf_base64, letterType: letter_type, workerName: recipient.name, caption },
+      { pdfBase64: pdf_base64, letterType: letter_type, workerName: recipient.name, caption: finalCaption },
       account
     );
     const log = await logSend({
@@ -295,7 +331,7 @@ export async function sendLetter(req, res) {
       worker_name: recipient.name,
       channel: 'document',
       letter_type: letter_type || null,
-      body_preview: preview(caption || letter_type),
+      body_preview: preview(finalCaption || letter_type),
       to_phone: normalizeHrPhone(recipient.phone),
       whatsapp_account_id: account.id,
       wa_message_id: result.waMessageId,
@@ -318,7 +354,7 @@ export async function sendLetter(req, res) {
       worker_name: recipient.name,
       channel: 'document',
       letter_type: letter_type || null,
-      body_preview: preview(caption || letter_type),
+      body_preview: preview(finalCaption || letter_type),
       to_phone: normalizeHrPhone(recipient.phone),
       whatsapp_account_id: account.id,
       send_mode: null,

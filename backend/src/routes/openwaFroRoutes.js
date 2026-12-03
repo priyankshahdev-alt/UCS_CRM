@@ -150,7 +150,12 @@ router.all('/gateway/*', async (req, res) => {
 
   try {
     const scope = await stationScopeForRequest(req);
-    if (!scope.admin && scope.pairs.size === 0) {
+    if (
+      !scope.admin &&
+      scope.pairs.size === 0 &&
+      !(scope.directSessions?.size) &&
+      !(scope.fullNumbers?.size)
+    ) {
       return res.status(403).json({ message: 'No WhatsApp session is assigned to you.' });
     }
 

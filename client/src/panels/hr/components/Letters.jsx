@@ -1373,12 +1373,27 @@ export default function Letters() {
       .replace(/\[Volunteer Name\]/g, name || '[Volunteer Name]');
   };
 
+  // Every Offer letter carries this message, regardless of the HR message tab.
+  const offerLetterMessage = () => {
+    const employee = selectedWorker?.name || name || 'Employee';
+    return [
+      `Dear ${employee},`,
+      'Please find your appointment letter attached below. Kindly review the document and acknowledge receipt.',
+      'We are pleased to welcome you to our organisation and look forward to a positive and successful association.',
+      'Best Regards,',
+      'HR Team',
+    ].join('\n\n');
+  };
+
+  const letterSendText = () => (type === 'Offer letter' ? offerLetterMessage() : buildMessageText());
+
   // Manual escape hatch: the same text, handed to the volunteer's own WhatsApp
   // so HR can send it by hand when the API is blocked by the 24-hour window.
   const openManualWhatsApp = () => {
     const number = cleanPhone(selectedWorker?.phone);
     if (!number) { toast(`${name} has no phone number on record`, 'error'); return; }
-    window.open(`https://wa.me/${number}?text=${encodeURIComponent(buildMessageText() || ' ')}`, '_blank');
+    const text = viewTab === 'letter' ? letterSendText() : buildMessageText();
+    window.open(`https://wa.me/${number}?text=${encodeURIComponent(text || ' ')}`, '_blank');
   };
 
   const sendWarningText = async () => {
@@ -1417,7 +1432,7 @@ export default function Letters() {
       // the endpoint expects.
       const base64 = String(pdfDocRef.current.output('datauristring') || '').split(',')[1] || '';
       if (!base64) throw new Error('The letter PDF came back empty');
-      const caption = buildMessageText();
+      const caption = letterSendText();
       const res = await sendHrWhatsAppLetter(selectedWorker.id, selectedWorker.name, type, base64, caption);
       toast(res.send_mode === 'template'
         ? `${type} sent to ${selectedWorker.name} (approved template)`
@@ -1610,11 +1625,7 @@ export default function Letters() {
             {showDownload && viewTab === 'letter' && (
               <>
                 <button className="btn btn-primary" onClick={downloadPdf} disabled={!!sending} title="Download PDF (Print)" style={{ background:'#dc2626', color:'#fff', border:'1px solid #b91c1c', padding:'9px 11px' }}><Printer size={18}/></button>
-                {sopSel ? (
-                  <button className="btn btn-primary" onClick={sendWarningText} disabled={!!sending} title="Send the selected message" style={{ background:'#25D366', color:'#fff', border:'1px solid #1da851', padding:'9px 11px' }}><WhatsApp size={18}/></button>
-                ) : (
-                  <button className="btn btn-primary" onClick={sendLetterPdf} disabled={!!sending} title={`Send the ${type} as a PDF`} style={{ background:'#25D366', color:'#fff', border:'1px solid #1da851', padding:'9px 11px' }}><Send size={18}/></button>
-                )}
+                <button className="btn btn-primary" onClick={sendLetterPdf} disabled={!!sending} title={`Send the ${type} as a PDF`} style={{ background:'#25D366', color:'#fff', border:'1px solid #1da851', padding:'9px 11px' }}><Send size={18}/></button>
                 <button className="btn" onClick={openManualWhatsApp} disabled={!!sending} title="Open WhatsApp to send by hand" style={{ border:'1px solid var(--line)', background:'var(--paper)', color:'var(--ink)', padding:'9px 11px' }}>Manual</button>
               </>
             )}
@@ -1629,7 +1640,7 @@ export default function Letters() {
         </div>
         <div ref={previewRef} style={{ overflow: zoom > fitZoom ? 'auto' : 'hidden', minHeight: 0, display: 'flex', justifyContent: 'center', background: 'var(--surface-muted, #f7faff)', padding: 0 }}>
           <div style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top center', width: 900, maxWidth: '100%', marginLeft: previewMargin }}>
-            {out && !sopSel && (
+            {out && (viewTab === 'letter' || !sopSel) && (
           <div className="letter" style={{ margin: 0 }}>
             {(type === 'ODAR' || type === 'Doc Submitted') && out.odar ? (
               <ODARDocumentPreview
@@ -1652,7 +1663,7 @@ export default function Letters() {
             )}
           </div>
         )}
-        {sopSel && (() => {
+        {viewTab === 'messages' && sopSel && (() => {
           const m = HR_MESSAGES.find(x => x.key === sopSel);
           if (!m) return null;
           return (
@@ -1664,7 +1675,7 @@ export default function Letters() {
             </div>
           );
         })()}
-        {!out && !sopSel && (
+        {!out && (viewTab !== 'messages' || !sopSel) && (
           <div style={{ textAlign: 'center', color: 'var(--ink-soft)', fontSize: 13, padding: 40 }}>
             Fill in the form to see a live preview here.
           </div>
