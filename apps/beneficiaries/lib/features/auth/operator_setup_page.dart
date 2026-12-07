@@ -1,6 +1,6 @@
 import '../../core/lucide_icons.dart';
 import 'dart:convert';
-import 'package:dropdown_search/dropdown_search.dart';
+import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
@@ -217,60 +217,49 @@ class _OperatorSetupPageState extends State<OperatorSetupPage> {
                         textInputAction: TextInputAction.next,
                       ),
                       const SizedBox(height: 14),
-                      DropdownSearch<int>(
-                        selectedItem: _selectedKitId,
+                      DropdownButtonFormField2<int>(
+                        valueListenable:
+                            ValueNotifier<int?>(_selectedKitId),
+                        decoration: const InputDecoration(
+                          labelText: 'Kit',
+                          prefixIcon: Icon(LucideIcons.package, size: 18),
+                        ),
+                        hint: const Text('Select kit'),
                         items: _kits
-                            .map((k) => k['id'] != null
-                                ? (k['id'] as num).toInt()
-                                : null)
-                            .whereType<int>()
+                            .map(
+                              (k) => DropdownItem<int>(
+                                value: k['id'] != null
+                                    ? (k['id'] as num).toInt()
+                                    : null,
+                                child: Text(
+                                  k['name']?.toString() ?? 'Kit',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
                             .toList(),
-                        itemAsString: _kitName,
-                        dropdownDecoratorProps: const DropDownDecoratorProps(
-                          dropdownSearchDecoration: InputDecoration(
-                            labelText: 'Kit',
-                            prefixIcon:
-                                Icon(LucideIcons.package, size: 18),
+                        isExpanded: true,
+                        onChanged: _loading
+                            ? null
+                            : (v) => setState(() => _selectedKitId = v),
+                        iconStyleData: const IconStyleData(
+                          iconSize: 18,
+                          icon: Icon(
+                            LucideIcons.chevronDown,
+                            size: 18,
+                            color: AppColors.textSecondary,
                           ),
                         ),
-                        popupProps: PopupProps<int>.modalBottomSheet(
-                          showSearchBox: true,
-                          searchFieldProps: TextFieldProps(
-                            decoration: InputDecoration(
-                              hintText: 'Search kit',
-                              prefixIcon:
-                                  const Icon(LucideIcons.search, size: 18),
-                              filled: true,
-                              fillColor: const Color(0xFFF5F6F8),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 12,
-                              ),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: BorderSide.none,
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: BorderSide.none,
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: BorderSide.none,
-                              ),
-                            ),
-                          ),
-                          listViewProps: const ListViewProps(
-                            padding: EdgeInsets.fromLTRB(8, 4, 8, 16),
-                          ),
-                          constraints: BoxConstraints(
-                            maxHeight:
-                                MediaQuery.sizeOf(context).height * 0.55,
+                        dropdownStyleData: const DropdownStyleData(
+                          maxHeight: 280,
+                          decoration: BoxDecoration(
+                            borderRadius:
+                                BorderRadius.all(Radius.circular(12)),
                           ),
                         ),
-                        enabled: !_loading,
-                        onChanged: (value) =>
-                            setState(() => _selectedKitId = value),
+                        menuItemStyleData: const MenuItemStyleData(
+                          padding: EdgeInsets.symmetric(horizontal: 12),
+                        ),
                       ),
                       const SizedBox(height: 20),
                       Container(
@@ -387,15 +376,6 @@ class _OperatorSetupPageState extends State<OperatorSetupPage> {
         ),
       ),
     );
-  }
-
-  String _kitName(int id) {
-    for (final k in _kits) {
-      if (k['id'] != null && (k['id'] as num).toInt() == id) {
-        return k['name']?.toString() ?? 'Kit';
-      }
-    }
-    return 'Kit';
   }
 
   /// Sticky footer: the save button stays visible while the form scrolls.

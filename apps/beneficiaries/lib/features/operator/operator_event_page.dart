@@ -2,6 +2,7 @@ import '../../core/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/app_text_styles.dart';
+import '../../core/widgets/app_skeleton.dart';
 import '../../services/api_service.dart';
 
 /// Event screen for operators: shows the programs attached to an event and
@@ -67,7 +68,7 @@ class _OperatorEventPageState extends State<OperatorEventPage> {
       ),
       body: SafeArea(
         child: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const SkeletonList(rows: 5)
             : _error != null
                 ? Center(
                     child: Column(

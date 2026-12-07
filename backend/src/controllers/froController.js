@@ -4187,6 +4187,15 @@ export const getMyDonors = async (req, res) => {
     // auto-advance cursor still never re-serves a donor who was already worked.
     const activeDndIds = await fetchActiveDndIds(effectiveScope);
     const dndKey = (r) => `${r.donor_id}|${r.ngo_id}`;
+    // A DND decision lives in TWO places: the donor_dnd registry (newer path,
+    // scoped per donor+ngo) and fro_assignments.status='dnd' (the original mark,
+    // and the state every disposition write leaves behind). Thousands of rows in
+    // production only carry the status (`status='dnd'`, no registry row), so
+    // keying suppression solely off the registry let those donors keep showing
+    // up in the FRO donor book. Either source means the same thing: do not
+    // contact. Treat both as DND so the two records can never disagree.
+    const isDndRow = (r) => activeDndIds.has(dndKey(r))
+      || String(r.status || '').trim().toLowerCase() === 'dnd';
 
     const SUPPRESS_REASONS = {
       DND: 'dnd',
@@ -4220,7 +4229,7 @@ export const getMyDonors = async (req, res) => {
         // period (nothing left to collect). Everything else — worked,
         // terminal, scheduled — stays VISIBLE and is surfaced through the status
         // filters instead of being dropped.
-        if (activeDndIds.has(dndKey(r))) return false;
+        if (isDndRow(r)) return false;
         if (monthDonatedSet.has(r.assignment_id)) return false;
         return true;
       });
@@ -4230,7 +4239,7 @@ export const getMyDonors = async (req, res) => {
     // The suppression reason for every row, including the ones just filtered
     // out above, so the client can badge them when "Show suppressed" is on.
     const suppressedReasonFor = (r) => {
-      if (activeDndIds.has(dndKey(r))) return SUPPRESS_REASONS.DND;
+      if (isDndRow(r)) return SUPPRESS_REASONS.DND;
       if (monthDonatedSet.has(r.assignment_id)) return SUPPRESS_REASONS.DONATED_THIS_MONTH;
       if (disposedTodayIds.has(pairKeyOf(r))) return SUPPRESS_REASONS.DISPOSED_TODAY;
       if (HARD_TERMINAL_STATUSES.has(r.status)) return SUPPRESS_REASONS.HARD_TERMINAL;
@@ -4257,6 +4266,16 @@ export const getMyDonors = async (req, res) => {
     const includeSuppressed = req.query.include_suppressed === 'true' || allStatuses;
     if (includeSuppressed && baseFiltered !== null) {
       filtered = result;
+    }
+
+    // The donor book (all_statuses=true) is a lookup directory, not a work
+    // queue, so it keeps completed/donated donors for their last-donation date.
+    // DND is different: it is a hard "do not contact" record, and it must not
+    // be listed there at all — not even when the page sends
+    // include_suppressed=true. Without this the allStatuses path reset
+    // `filtered` to the full result and re-exposed every DND donor.
+    if (allStatuses) {
+      filtered = filtered.filter(r => !isDndRow(r));
     }
 
     // ─── My Leads = pending work ONLY ────────────────────────────────────────

@@ -27,8 +27,15 @@ class _SkeletonBoxState extends State<SkeletonBox>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1400),
-  )..repeat();
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  late final Animation<double> _opacity = Tween<double>(
+    begin: 0.45,
+    end: 1.0,
+  ).animate(
+    CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
+  );
 
   @override
   void dispose() {
@@ -39,46 +46,15 @@ class _SkeletonBoxState extends State<SkeletonBox>
   @override
   Widget build(BuildContext context) {
     final base = widget.baseColor ?? AppColors.surfaceSoft;
-    final shine = (widget.shineColor ?? Colors.white).withValues(alpha: 0.9);
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(widget.borderRadius),
-      child: SizedBox(
+    return FadeTransition(
+      opacity: _opacity,
+      child: Container(
         width: widget.width,
         height: widget.height,
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final w = box.maxWidth;
-            return Stack(
-              children: [
-                Container(color: base),
-                AnimatedBuilder(
-                  animation: _controller,
-                  builder: (context, child) {
-                    final slide = (_controller.value * 2) - 1;
-                    return Positioned(
-                      left: -w + (slide * w * 2),
-                      width: w,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.centerLeft,
-                            end: Alignment.centerRight,
-                            colors: [
-                              base.withValues(alpha: 0),
-                              shine,
-                              base.withValues(alpha: 0),
-                            ],
-                            stops: const [0.1, 0.5, 0.9],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ],
-            );
-          },
+        decoration: BoxDecoration(
+          color: base,
+          borderRadius: BorderRadius.circular(widget.borderRadius),
         ),
       ),
     );

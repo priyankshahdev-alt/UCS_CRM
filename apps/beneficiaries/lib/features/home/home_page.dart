@@ -220,9 +220,37 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
               Expanded(
-                child: EditBeneficiaryPage(
-                  beneficiary: member,
-                  embedded: true,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: EditBeneficiaryPage(
+                        beneficiary: member,
+                        embedded: true,
+                      ),
+                    ),
+                    // Same soft fade as the home list, so rows dissolve under
+                    // the header instead of looking cut off inside a container.
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: IgnorePointer(
+                        child: Container(
+                          height: 18,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                AppTheme.background,
+                                AppTheme.background.withValues(alpha: 0),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -566,37 +594,34 @@ class _HomePageState extends State<HomePage> {
     VoidCallback? onTap,
   }) {
     final tile = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       decoration: BoxDecoration(
         color: AppColors.primaryBlueSoft,
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Icon(icon, size: 14, color: AppColors.primaryBlue),
-              const Spacer(),
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.addBeneficiaryText,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
+          Icon(icon, size: 15, color: AppColors.primaryBlue),
+          const SizedBox(width: 6),
           Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            value,
             style: const TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textSecondary,
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+              color: AppColors.addBeneficiaryText,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+              ),
             ),
           ),
         ],
@@ -614,7 +639,17 @@ class _HomePageState extends State<HomePage> {
   Widget _actionsRow() {
     return Row(
       children: [
+        Expanded(
+          child: _ActionPill(
+            icon: LucideIcons.package,
+            label: 'Distribution',
+            background: const Color(0xFFF1ECFF),
+            foreground: const Color(0xFF6D4AE0),
+            onTap: _openDistribution,
+          ),
+        ),
         if (_canAdd) ...[
+          const SizedBox(width: 10),
           Expanded(
             child: _ActionPill(
               icon: LucideIcons.userPlus,
@@ -624,17 +659,7 @@ class _HomePageState extends State<HomePage> {
               onTap: _openRegistration,
             ),
           ),
-          const SizedBox(width: 10),
         ],
-        Expanded(
-          child: _ActionPill(
-            icon: LucideIcons.package,
-            label: 'Distribution',
-            background: AppColors.successGreenSoft,
-            foreground: AppColors.successGreen,
-            onTap: _openDistribution,
-          ),
-        ),
       ],
     );
   }
@@ -977,7 +1002,9 @@ class _SyncCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  hasPending ? LucideIcons.refreshCw : LucideIcons.checkCircle,
+                  hasPending
+                      ? LucideIcons.refreshCw
+                      : Icons.cloud_done_rounded,
                   size: 19,
                   color: iconColor,
                 ),
@@ -1079,7 +1106,7 @@ class _SyncPromptSheet extends StatelessWidget {
                     child: Icon(
                       hasPending
                           ? LucideIcons.refreshCw
-                          : LucideIcons.checkCircle,
+                          : Icons.cloud_done_rounded,
                       size: 21,
                       color: hasPending
                           ? AppColors.warning

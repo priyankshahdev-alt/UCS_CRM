@@ -83,7 +83,7 @@ class _FingerprintLookupPageState extends State<FingerprintLookupPage> {
     if (!mounted) return;
     setState(() {
       _deviceConnected = connected;
-      _error = connected ? null : 'Device not connected';
+      if (connected) _error = null;
     });
   }
 
@@ -92,6 +92,13 @@ class _FingerprintLookupPageState extends State<FingerprintLookupPage> {
     if (_deviceConnected != true) {
       await _checkDevice();
       if (_deviceConnected != true) {
+        if (mounted) {
+          showAppSnackbar(
+            context,
+            'Scanner is not connected. Please connect the fingerprint device.',
+            error: true,
+          );
+        }
         return;
       }
     }
@@ -136,15 +143,53 @@ class _FingerprintLookupPageState extends State<FingerprintLookupPage> {
       backgroundColor: Colors.transparent,
       sheetAnimationStyle: kSpringSheetStyle,
       builder: (ctx) => FractionallySizedBox(
-        heightFactor: 0.84,
-        child: Material(
-          color: AppColors.background,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        heightFactor: 0.86,
+        child: Container(
+          decoration: const BoxDecoration(
+            color: AppColors.background,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
           clipBehavior: Clip.antiAlias,
-          child: OperatorSetupPage(
-            canGoBack: true,
-            embedded: true,
-            onComplete: () => Navigator.of(ctx).pop(),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.border,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: const [
+                        Expanded(
+                          child: Text(
+                            'Operator details',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: OperatorSetupPage(
+                  canGoBack: true,
+                  embedded: true,
+                  onComplete: () => Navigator.of(ctx).pop(),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -289,7 +334,7 @@ class _FingerprintLookupPageState extends State<FingerprintLookupPage> {
     final matched = _matchedBeneficiary != null;
     final bool deviceGrey = _deviceConnected != true;
     final Color accent = _loading
-        ? AppColors.error
+        ? AppColors.successGreen
         : matched
         ? AppColors.successGreen
         : deviceGrey
@@ -298,7 +343,7 @@ class _FingerprintLookupPageState extends State<FingerprintLookupPage> {
         ? AppColors.primaryBlue
         : AppColors.error;
     final Color accentSoft = _loading
-        ? AppColors.errorSoft
+        ? AppColors.successGreenSoft
         : matched
         ? AppColors.successGreenSoft
         : deviceGrey
@@ -337,22 +382,38 @@ class _FingerprintLookupPageState extends State<FingerprintLookupPage> {
             return Stack(
               children: [
                 Positioned(
-                  top: 4,
-                  right: 12,
-                  child: TextButton(
-                    onPressed: _loading ? null : _openOperatorSetup,
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.primaryBlue,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                    ),
-                    child: const Text(
-                      'Edit operator',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                  top: 8,
+                  right: 16,
+                  child: Material(
+                    color: AppColors.primaryBlueSoft,
+                    borderRadius: BorderRadius.circular(20),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: _loading ? null : _openOperatorSetup,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: const [
+                            Icon(
+                              LucideIcons.user,
+                              size: 15,
+                              color: AppColors.primaryBlue,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'Operator details',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryBlue,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),

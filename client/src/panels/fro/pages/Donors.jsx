@@ -147,7 +147,17 @@ export default function Donors() {
     if (filter === 'active') opts.activeOnly = true;
     else if (filter === 'inactive') opts.inactiveOnly = true;
     getMyDonors(null, null, opts)
-      .then(data => { if (mounted) setDonors(Array.isArray(data) ? data : (data?.donors || [])); })
+      .then(data => {
+        if (!mounted) return;
+        const rows = Array.isArray(data) ? data : (data?.donors || []);
+        // DND (do not contact) donors are not part of the donor directory. The
+        // backend already excludes them, but a stale cache response could still
+        // carry one, so keep the guard here too.
+        setDonors(rows.filter(d =>
+          String(d.suppress_reason || '').toLowerCase() !== 'dnd'
+          && String(d.status || '').toLowerCase() !== 'dnd'
+        ));
+      })
       .catch((err) => { console.error('API error:', err.message); if (mounted) setDonors([]); })
       .finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/lucide_icons.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/app_snackbar.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../services/local_registration_store.dart';
@@ -106,7 +107,7 @@ class _PendingSyncPageState extends State<PendingSyncPage> {
 
   Widget _body() {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const SkeletonList(rows: 5);
     }
     if (_records.isEmpty) {
       return ListView(

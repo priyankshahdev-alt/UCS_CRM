@@ -88,7 +88,10 @@ async function numberProjectKeys(numberId) {
   const { rows } = await db._pool.query(
     `SELECT DISTINCT ngo_id FROM whatsapp_number_teams WHERE number_id = $1
      UNION
-     SELECT DISTINCT ngo_id FROM whatsapp_number_stations WHERE number_id = $1`,
+     SELECT DISTINCT ngo_id FROM whatsapp_number_stations WHERE number_id = $1
+     UNION
+     SELECT DISTINCT ngo_id FROM whatsapp_number_members
+      WHERE number_id = $1 AND ngo_id IS NOT NULL`,
     [numberId],
   );
   const ids = rows.map((row) => row.ngo_id).filter(Boolean);

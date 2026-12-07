@@ -102,6 +102,12 @@ const pairingPhoneRefused = (text: string) => {
   return !PHONE_FORMATTING.test(normalized.trim()) || normalized.replace(/\D/g, '').length > PAIRING_PHONE_MAX_DIGITS;
 };
 
+// FRO and Admin are the two departments whose numbers belong to an NGO.
+const departmentNeedsNgo = (department: string) => {
+  const key = String(department || '').trim().toUpperCase();
+  return key === 'FRO' || key === 'ADMIN';
+};
+
 export function Sessions() {
   const { t } = useTranslation();
   useDocumentTitle(t('sessions.title'));
@@ -422,7 +428,7 @@ export function Sessions() {
       if (createDepartment) {
         const department = createDepartment;
         const mode = createMode;
-        const ngoId = department === 'FRO' ? createNgo : undefined;
+        const ngoId = departmentNeedsNgo(department) ? createNgo : undefined;
         const workerIds = createWorkerIds;
         const teams = mode === 'team' ? createTeams : [];
         setCreateNgo('');
@@ -997,7 +1003,7 @@ export function Sessions() {
         sessionName: assignTarget.name,
         department: assignDepartment,
         mode: assignMode,
-        ngoId: assignDepartment === 'FRO' ? assignNgo : undefined,
+        ngoId: departmentNeedsNgo(assignDepartment) ? assignNgo : undefined,
         workerIds: assignWorkerIds,
         teams: assignMode === 'team' ? assignTeams : [],
       });
@@ -1361,11 +1367,12 @@ export function Sessions() {
   const createProxyInvalid = useProxy && !isValidProxyUrl(createProxyUrl.trim());
   // Shared by the Create button and the name field's Enter key, which would otherwise post a name
   // the button refuses, or post the same name twice while the first create is in flight.
-  const createAccessReady =
-    createDepartment === 'FRO'
-      ? Boolean(createNgo) &&
-        (createMode === 'team' ? createTeams.length > 0 : createWorkerIds.length > 0)
-      : createMode === 'all' || createWorkerIds.length > 0;
+  const createAccessReady = departmentNeedsNgo(createDepartment)
+    ? Boolean(createNgo) &&
+      (createDepartment === 'FRO' && createMode === 'team'
+        ? createTeams.length > 0
+        : createWorkerIds.length > 0)
+    : createMode === 'all' || createWorkerIds.length > 0;
   const createDisabled =
     creating ||
     !canCreateSession(newSessionName, existingSessionNames) ||
@@ -1507,7 +1514,7 @@ export function Sessions() {
                 setCreateMode(department === 'FRO' ? 'team' : 'single');
                 setCreateWorkerIds([]);
                 setCreateTeams([]);
-                if (department !== 'FRO') setCreateNgo('');
+                if (!departmentNeedsNgo(department)) setCreateNgo('');
               }}
               disabled={creating}
             >
@@ -1551,7 +1558,7 @@ export function Sessions() {
             </select>
           </div>
 
-          {createDepartment === 'FRO' && (
+          {departmentNeedsNgo(createDepartment) && (
             <div className="form-field">
               <label htmlFor="sess-ngo">NGO *</label>
               <select
@@ -2282,7 +2289,7 @@ export function Sessions() {
                 onClick={() => void saveAccess()}
                 disabled={
                   assignSaving ||
-                  (assignDepartment === 'FRO' && !assignNgo) ||
+                  (departmentNeedsNgo(assignDepartment) && !assignNgo) ||
                   (assignMode !== 'team' && assignMode !== 'all' && assignWorkerIds.length === 0)
                 }
               >
@@ -2302,7 +2309,7 @@ export function Sessions() {
                 setAssignMode(department === 'FRO' ? 'team' : 'single');
                 setAssignWorkerIds([]);
                 setAssignTeams([]);
-                if (department !== 'FRO') setAssignNgo('');
+                if (!departmentNeedsNgo(department)) setAssignNgo('');
               }}
               disabled={assignSaving}
             >
@@ -2346,7 +2353,7 @@ export function Sessions() {
             </select>
           </div>
 
-          {assignDepartment === 'FRO' && (
+          {departmentNeedsNgo(assignDepartment) && (
             <div className="assign-ngo-row">
               <span className="assign-ngo-label">NGO</span>
               <select
@@ -2413,9 +2420,9 @@ export function Sessions() {
             </div>
           )}
 
-          {assignDepartment === 'FRO' && !assignNgo && (
+          {departmentNeedsNgo(assignDepartment) && !assignNgo && (
             <p className="input-error">
-              This session has no NGO. Delete it and create a new session with an NGO to assign FROs.
+              This session has no NGO. Delete it and create a new session with an NGO to assign access.
             </p>
           )}
 

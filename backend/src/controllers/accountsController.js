@@ -5457,6 +5457,18 @@ export const markDonorDnd = async (req, res) => {
       }
     }
 
+    // The FRO donor/lead list is cached per worker (L1 30s, Redis 60s). An
+    // admin's DND mark must be visible to the affected FRO immediately, not
+    // after the TTL, or the removed donor keeps "reappearing" after a refresh.
+    try {
+      const { invalidateFroCaches } = await import('./froController.js');
+      for (const a of targets) {
+        if (a.fro_worker_id) invalidateFroCaches(a.fro_worker_id);
+      }
+    } catch (cacheErr) {
+      console.warn('DND cache invalidation skipped:', cacheErr?.message || String(cacheErr));
+    }
+
     return res.json({
       dnd: true,
       ngo_ids: targetNgos,

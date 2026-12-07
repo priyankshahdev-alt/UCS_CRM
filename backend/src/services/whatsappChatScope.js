@@ -80,7 +80,8 @@ export async function stationScopeForRequest(req) {
     for (const row of rows) {
       if (row.session_id) directSessions.add(row.session_id);
       if (!row.number_id) continue;
-      if (!row.ngo_id) {
+      const department = String(row.department || '').trim().toUpperCase();
+      if (!row.ngo_id || (department && department !== 'FRO')) {
         fullNumbers.add(row.number_id);
         continue;
       }

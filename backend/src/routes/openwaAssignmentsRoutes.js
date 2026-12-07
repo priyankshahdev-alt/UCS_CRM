@@ -13,6 +13,7 @@ import {
   teamDirectory,
   teamsBySession,
 } from '../services/whatsappTeams.js';
+import { syncBsctPromptForAssignment } from '../services/openwaAiPromptSync.js';
 
 const router = Router();
 
@@ -20,6 +21,21 @@ const router = Router();
 // panel uses for the OpenWA pages).
 const ADMIN_ROLES = ['master', 'super_admin', 'accounts', 'admin'];
 const requireAdmin = authenticateRole(...ADMIN_ROLES);
+
+// Newly assigned BSCT numbers inherit the BSCT wide prompt (see
+// services/openwaAiPromptSync.js). Keep the API response free of the gateway
+// round-trip; log a skipped sync instead of failing the assignment.
+function queueBsctPromptSync(sessionId, ngoId) {
+  void syncBsctPromptForAssignment({ sessionId, ngoId })
+    .then((result) => {
+      if (result && result.ok === false) {
+        console.warn('BSCT AI prompt sync skipped:', result.reason || 'unknown');
+      }
+    })
+    .catch((error) => {
+      console.warn('BSCT AI prompt sync failed:', error?.message || error);
+    });
+}
 
 function gatewayConfig() {
   return {
@@ -362,11 +378,12 @@ router.get('/', requireAdmin, async (req, res) => {
     // the Sessions list can show "HR" instead of a stale NGO/team.
     try {
       const { rows: memberRows } = await db._pool.query(
-        `SELECT n.session_id, m.department, w.name, w.login_id
+        `SELECT n.session_id, m.ngo_id, m.department, w.name, w.login_id
            FROM whatsapp_number_members m
            JOIN whatsapp_numbers n ON n.id = m.number_id
            LEFT JOIN workers w ON w.id = m.worker_id
-          WHERE n.session_id IS NOT NULL AND m.ngo_id IS NULL
+          WHERE n.session_id IS NOT NULL
+            AND (m.ngo_id IS NULL OR UPPER(BTRIM(COALESCE(m.department, ''))) <> 'FRO')
           ORDER BY m.created_at ASC`,
       );
       const bySession = new Map(grouped.map((row) => [row.session_id, row]));
@@ -376,7 +393,7 @@ router.get('/', requireAdmin, async (req, res) => {
           row = {
             session_id: member.session_id,
             session_name: null,
-            ngo_id: null,
+            ngo_id: member.ngo_id || null,
             teams: [],
             stations: [],
             departments: [],
@@ -385,6 +402,7 @@ router.get('/', requireAdmin, async (req, res) => {
           grouped.push(row);
           bySession.set(member.session_id, row);
         }
+        if (!row.ngo_id && member.ngo_id) row.ngo_id = member.ngo_id;
         row.departments = row.departments || [];
         row.members = row.members || [];
         if (member.department && !row.departments.includes(member.department)) {
@@ -494,6 +512,7 @@ router.post('/', requireAdmin, async (req, res) => {
       await db.from('whatsapp_session_assignments').insert(payload);
     }
     await mirrorNumberStations(sessionId);
+    queueBsctPromptSync(sessionId, ngoId);
 
     return res.json({ assignments: await sessionAssignmentRows(sessionId) });
   } catch (error) {
@@ -589,6 +608,15 @@ router.post('/:sessionId/clone-from/:oldSessionId', requireAdmin, async (req, re
       // Number ids are advisory; the rows above already grant access.
     }
 
+    // A blocked number replaced by a new session inherits the wide prompt too.
+    const copiedNgoIds = new Set([
+      ...rows.map((row) => row.ngo_id),
+      ...oldTeams.map((row) => row.ngo_id),
+    ]);
+    for (const copiedNgoId of copiedNgoIds) {
+      queueBsctPromptSync(sessionId, copiedNgoId);
+    }
+
     return res.json({
       assignments: await sessionAssignmentRows(sessionId),
       oldNumberId,
@@ -642,19 +670,21 @@ async function accessShape(sessionId) {
     .eq('number_id', number.id);
 
   const teams = [...new Set((teamRows || []).map((row) => row.team).filter(Boolean))];
-  const fro = rows.filter((row) => row.ngo_id);
-  const dept = rows.filter((row) => !row.ngo_id);
+  const primary = rows[0];
+  const primaryDepartment =
+    primary?.department || (teams.length || rows.length ? 'FRO' : '');
+  const isFroScope = String(primaryDepartment).toUpperCase() === 'FRO';
   return {
     numberId: number.id,
-    ngoId: fro[0]?.ngo_id || (teamRows || [])[0]?.ngo_id || null,
-    department: dept[0]?.department || (fro.length || teams.length ? 'FRO' : ''),
-    mode: teams.length
-      ? 'team'
-      : fro.length
-        ? fro.length > 1
+    ngoId: primary?.ngo_id || (teamRows || [])[0]?.ngo_id || null,
+    department: primaryDepartment,
+    mode: isFroScope
+      ? teams.length
+        ? 'team'
+        : rows.length > 1
           ? 'multiple'
           : 'single'
-        : dept[0]?.mode || '',
+      : primary?.mode || (rows.length > 1 ? 'multiple' : 'single'),
     teams,
     workers: rows.map((row) => ({
       id: row.worker_id,
@@ -699,7 +729,10 @@ router.put('/:sessionId/access', requireAdmin, async (req, res) => {
 
   try {
     const isFro = department.toUpperCase() === 'FRO';
-    if (isFro && !ngoId) return res.status(400).json({ message: 'ngoId is required for FRO access' });
+    const departmentIsAdmin = department.toUpperCase() === 'ADMIN';
+    if ((isFro || departmentIsAdmin) && !ngoId) {
+      return res.status(400).json({ message: 'ngoId is required for FRO and Admin access' });
+    }
 
     // Admin/accounts tokens can carry an integer id; created_by/assigned_by are uuid.
     const actorId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -724,7 +757,7 @@ router.put('/:sessionId/access', requireAdmin, async (req, res) => {
         await replaceNumberTeams(number.id, ngoId, teams, actorId);
         // A FRO team assignment replaces any department access on this number.
         await db._pool.query(
-          'DELETE FROM whatsapp_number_members WHERE number_id = $1 AND ngo_id IS NULL',
+          'DELETE FROM whatsapp_number_members WHERE number_id = $1 AND UPPER(BTRIM(COALESCE(department, \'\'))) <> \'FRO\'',
           [number.id],
         );
         // Teams replace every other grant for this number + NGO.
@@ -760,7 +793,7 @@ router.put('/:sessionId/access', requireAdmin, async (req, res) => {
         // Single/multiple replaces team access for this number + NGO.
         await db.from('whatsapp_number_teams').delete().eq('number_id', number.id).eq('ngo_id', ngoId);
         await db._pool.query(
-          'DELETE FROM whatsapp_number_members WHERE number_id = $1 AND ngo_id IS NULL',
+          'DELETE FROM whatsapp_number_members WHERE number_id = $1 AND UPPER(BTRIM(COALESCE(department, \'\'))) <> \'FRO\'',
           [number.id],
         );
         await db._pool.query(
@@ -790,6 +823,11 @@ router.put('/:sessionId/access', requireAdmin, async (req, res) => {
     } else {
       if (mode === 'team') {
         return res.status(400).json({ message: 'Team assignment is only available for the FRO department' });
+      }
+
+      if (departmentIsAdmin) {
+        const { data: ngo } = await db.from('ngos').select('id').eq('id', ngoId).maybeSingle();
+        if (!ngo) return res.status(400).json({ message: 'Unknown NGO' });
       }
 
       let selected = workerIds;
@@ -834,17 +872,19 @@ router.put('/:sessionId/access', requireAdmin, async (req, res) => {
       // A department save replaces only that department's direct grants.
       await db._pool.query(
         `DELETE FROM whatsapp_number_members
-          WHERE number_id = $1 AND ngo_id IS NULL
+          WHERE number_id = $1
             AND UPPER(BTRIM(COALESCE(department, ''))) = UPPER(BTRIM($2))`,
         [number.id, department],
       );
       await db._pool.query(
         `INSERT INTO whatsapp_number_members (number_id, worker_id, ngo_id, department, mode, created_by)
-         SELECT $1, t.worker_id, NULL, $2, $3, $4
+         SELECT $1, t.worker_id, $6, $2, $3, $4
            FROM unnest($5::uuid[]) AS t(worker_id)`,
-        [number.id, department, mode, actorId, selected],
+        [number.id, department, mode, actorId, selected, departmentIsAdmin ? ngoId : null],
       );
     }
+
+    if (isFro && ngoId) queueBsctPromptSync(sessionId, ngoId);
 
     return res.json({ success: true, access: await accessShape(sessionId) });
   } catch (error) {
@@ -924,6 +964,7 @@ router.put('/:sessionId', requireAdmin, async (req, res) => {
       );
     }
     await mirrorNumberStations(sessionId);
+    queueBsctPromptSync(sessionId, ngoId);
 
     return res.json({ assignments: await sessionAssignmentRows(sessionId) });
   } catch (error) {
@@ -1138,7 +1179,21 @@ router.get('/mine', authenticate, async (req, res) => {
     }
 
     for (const direct of directRows) {
-      if (direct.ngo_id) {
+      const directDepartment = String(direct.department || '').trim().toUpperCase();
+      if (directDepartment && directDepartment !== 'FRO') {
+        // Admin (and any other department) can belong to an NGO without being
+        // station-scoped. Keep the department label and still return the NGO.
+        const key = `${direct.session_id}\u0000department\u0000${directDepartment}\u0000${direct.ngo_id || ''}`;
+        if (seenPairs.has(key)) continue;
+        seenPairs.add(key);
+        rows.push({
+          session_id: direct.session_id,
+          session_name: direct.session_name,
+          ngo_id: direct.ngo_id || null,
+          station: '',
+          department: direct.department,
+        });
+      } else if (direct.ngo_id) {
         const stations = [...permanent, ...temporary]
           .filter((key) => key.startsWith(`${direct.ngo_id}\u0000`))
           .map((key) => key.split('\u0000')[1])

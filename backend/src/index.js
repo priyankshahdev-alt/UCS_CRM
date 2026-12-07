@@ -374,16 +374,24 @@ app.use('/api/accounts/business-finder', businessFinderRoutes);
 app.use('/api/accounts/extractor', extractorRoutes);
 app.use('/api/accounts/osm-places', osmPlacesRoutes);
 app.use('/api/accounts/bulk-email', bulkEmailRoutes);
+// Mount bank-audit BEFORE the generic /api/accounts router. accountsRoutes ends
+// with `router.use(authenticateRole('accounts','super_admin'))`, and Express runs
+// a router's middleware even when no route inside it matches. Mounted after it,
+// every FRO/NGO-admin request to /api/accounts/bank-audit/fro-suspense or
+// /ngo-suspense was rejected by the accounts guard before the bank-audit router
+// (which allows fro/worker/admin) could handle it.
+app.use('/api/accounts/bank-audit', bankAuditRoutes);
+// Same rule as bank-audit above: keep every specific /api/accounts/* router
+// ahead of the generic one so its accounts-only middleware cannot shadow them.
+app.use('/api/accounts/email-import', emailImportRoutes);
+app.use('/api/accounts/bank-statement', bankStatementRoutes);
 app.use('/api/unsubscribe', unsubscribeRoutes);
 app.use('/api/accounts', accountsRoutes);
 app.use('/api/loans', loanRoutes);
 app.use('/api/advances', loanRoutes);
 // attendance_corrections table removed - route disabled
 // app.use('/api/attendance-corrections', attendanceCorrectionRoutes);
-app.use('/api/accounts/bank-audit', bankAuditRoutes);
-app.use('/api/accounts/email-import', emailImportRoutes);
 app.use('/api/webhooks', webhookRoutes);
-app.use('/api/accounts/bank-statement', bankStatementRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api/meta-ads', metaAdsRoutes);
 app.use('/api/google-ads', googleAdsRoutes);

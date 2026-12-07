@@ -235,7 +235,7 @@ router.patch('/documents/:docId', authenticateRole('super_admin', 'admin', 'ngo'
   try { res.json(await updateDocument(req.params.docId, req.body)); }
   catch (e) { res.status(500).json({ message: e.message }); }
 });
-router.delete('/documents/:docId', authenticateRole('super_admin', 'admin', 'ngo'), async (req, res) => {
+router.delete('/documents/:docId', authenticateRole('super_admin', 'admin', 'ngo', 'accounts', 'event_head', 'worker'), async (req, res) => {
   try { res.json(await removeDocument(req.params.docId)); }
   catch (e) { res.status(500).json({ message: e.message }); }
 });

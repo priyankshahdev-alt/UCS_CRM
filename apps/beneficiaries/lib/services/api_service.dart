@@ -78,6 +78,14 @@ class ApiService {
     return _handleResponse(res);
   }
 
+  static Future<Map<String, dynamic>> delete(String path) async {
+    final res = await http.delete(
+      Uri.parse('$baseUrl$path'),
+      headers: await _headers(),
+    ).timeout(const Duration(seconds: 15));
+    return _handleResponse(res);
+  }
+
   static Map<String, dynamic> _handleResponse(http.Response res) {
     final body = _tryDecode(res.body);
     if (res.statusCode != 200 && res.statusCode != 201) {

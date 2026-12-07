@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:dropdown_search/dropdown_search.dart';
+import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
@@ -85,15 +85,15 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
   /// Data URL of the beneficiary photo, or null when the record has none.
   String? _photo;
   String? _photoBase64;
-  bool _photoBusy = false;
-
   // Documents already on the server, so an operator does not re-scan a copy
   // that is already filed.
   final Map<String, int> _existingDocCounts = {};
+
+  /// Latest existing document per type, so a preview can be shown.
+  final Map<String, Map<String, dynamic>> _existingDocLatest = {};
   final List<_PendingDoc> _docs = [
     _PendingDoc(type: _DocType.aadhaar, label: 'Aadhaar Card'),
-    _PendingDoc(type: _DocType.udid, label: 'UDID Card'),
-    _PendingDoc(type: _DocType.disability, label: 'Disability Certificate'),
+    _PendingDoc(type: _DocType.udid, label: 'UDID Card / Disability'),
   ];
 
   // Finger positions already enrolled.
@@ -177,9 +177,6 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
 
   List<String> _disabilityItems() => _optionList(_disabilityTypes, _disabilityType);
 
-  List<String> _beneficiaryTypeItems() =>
-      _optionList(_beneficiaryTypes, _beneficiaryType);
-
   String get _code => widget.beneficiary['beneficiary_code']?.toString() ?? '';
 
   @override
@@ -234,7 +231,11 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
             _normalize(_disabilityTypes, d['disability_type']) ??
                 _disabilityType;
         final pct = d['disability_percentage'];
-        if (pct != null) _disabilityPctController.text = pct.toString();
+        if (pct != null && pct.toString().isNotEmpty) {
+          _disabilityPctController.text = pct.toString();
+        }
+        final certNo = d['certificate_number']?.toString() ?? '';
+        if (certNo.isNotEmpty) _certNoController.text = certNo;
       }
     }
   }
@@ -336,9 +337,18 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
       if (!mounted) return;
       final docs = results[0] as List<dynamic>;
       final counts = <String, int>{};
+      final latest = <String, Map<String, dynamic>>{};
       for (final d in docs.whereType<Map>()) {
         final t = d['document_type']?.toString() ?? '';
-        if (t.isNotEmpty) counts[t] = (counts[t] ?? 0) + 1;
+        if (t.isEmpty) continue;
+        counts[t] = (counts[t] ?? 0) + 1;
+        final mapped = Map<String, dynamic>.from(d);
+        final current = latest[t];
+        final currentAt = current?['uploaded_at']?.toString() ?? '';
+        final thisAt = mapped['uploaded_at']?.toString() ?? '';
+        if (current == null || thisAt.compareTo(currentAt) >= 0) {
+          latest[t] = mapped;
+        }
       }
       final bio = results[1] as Map<String, dynamic>;
       final fingers = (bio['enrolled_fingers'] as List?) ?? const [];
@@ -346,6 +356,9 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
         _existingDocCounts
           ..clear()
           ..addAll(counts);
+        _existingDocLatest
+          ..clear()
+          ..addAll(latest);
         _enrolledFingers
           ..clear()
           ..addAll(fingers
@@ -387,6 +400,53 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
     }
   }
 
+  /// Deletes a document already filed on the record (with a confirm step).
+  Future<void> _deleteExistingDoc(
+    Map<String, dynamic> existing,
+    _PendingDoc doc,
+  ) async {
+    final id = existing['id']?.toString() ?? '';
+    if (id.isEmpty || _loading) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete document'),
+        content: Text('Remove ${doc.label} from this record?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text(
+              'Delete',
+              style: TextStyle(color: AppColors.error),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _loading = true);
+    try {
+      await ApiService.delete('/beneficiaries/documents/$id');
+      if (!mounted) return;
+      await _loadExistingFiles();
+      if (mounted) {
+        showAppSnackbar(context, '${doc.label} deleted', success: true);
+      }
+    } catch (e) {
+      if (mounted) {
+        showAppSnackbar(context, 'Could not delete: $e', error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
   static String _fingerLabel(String position) {
     final parts = position.split('_');
     if (parts.length < 2) return position;
@@ -406,8 +466,16 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
     }
   }
 
-  int _existingCount(_DocType type) =>
-      _existingDocCounts[_docTypeId(type)] ?? 0;
+  int _existingCount(_DocType type) {
+    if (type == _DocType.udid) {
+      return (_existingDocCounts[_docUdid] ?? 0) +
+          (_existingDocCounts[_docDisability] ?? 0);
+    }
+    return _existingDocCounts[_docTypeId(type)] ?? 0;
+  }
+
+  bool _docFiled(_PendingDoc doc) =>
+      doc.base64 != null || _existingCount(doc.type) > 0;
 
   // ---- Documents ----------------------------------------------------------
 
@@ -653,20 +721,20 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
     if (_aadhaarController.text.trim().isNotEmpty) {
       body['aadhaar_number'] = _aadhaarController.text.trim();
     }
-    if (_certNoController.text.trim().isNotEmpty) {
-      body['certificate_number'] = _certNoController.text.trim();
-    }
     if (_selectedNgoId != null) body['ngo_id'] = _selectedNgoId;
     final disabilityPct = int.tryParse(_disabilityPctController.text.trim());
-    if (_disabilityType != null && disabilityPct != null) {
+    final certNo = _certNoController.text.trim();
+    if (_disabilityType != null ||
+        disabilityPct != null ||
+        certNo.isNotEmpty) {
       body['disabilities'] = [
         {
-          'disability_type': _disabilityType,
+          'disability_type': _disabilityType ?? 'General',
           'disability_percentage': disabilityPct,
-          'certificate_available':
-              _docs.firstWhere((d) => d.type == _DocType.disability).base64 !=
-                  null ||
-              _existingCount(_DocType.disability) > 0,
+          'certificate_available': certNo.isNotEmpty ||
+              _docs.firstWhere((d) => d.type == _DocType.udid).base64 != null ||
+              _existingCount(_DocType.udid) > 0,
+          if (certNo.isNotEmpty) 'certificate_number': certNo,
         },
       ];
     }
@@ -817,24 +885,6 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
                   children: [
                     _identityRow(),
                     const SizedBox(height: 18),
-                    DropdownSearch<String>(
-                      selectedItem: _ngoIdSet().contains(_selectedNgoId)
-                          ? _selectedNgoId
-                          : null,
-                      items: _ngoIdItems(),
-                      itemAsString: _ngoName,
-                      dropdownDecoratorProps: const DropDownDecoratorProps(
-                        dropdownSearchDecoration:
-                            InputDecoration(labelText: 'NGO *'),
-                      ),
-                      popupProps: _stringSheet('Select NGO'),
-                      enabled: !_loading,
-                      onChanged: (value) =>
-                          setState(() => _selectedNgoId = value),
-                      validator: (value) =>
-                          value == null ? 'Please select an NGO' : null,
-                    ),
-                    const SizedBox(height: 16),
                     TextFormField(
                       controller: _fullNameController,
                       decoration:
@@ -846,27 +896,94 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
                           : null,
             ),
             const SizedBox(height: 16),
-            TextFormField(
-              controller: _mobileController,
-              decoration: const InputDecoration(labelText: 'Mobile Number'),
-              keyboardType: TextInputType.phone,
-              maxLength: 10,
-              enabled: !_loading,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField2<String>(
+                    valueListenable: ValueNotifier<String?>(
+                      _ngoIdSet().contains(_selectedNgoId)
+                          ? _selectedNgoId
+                          : null,
+                    ),
+                    decoration: const InputDecoration(labelText: 'NGO *'),
+                    hint: const Text('Select NGO'),
+                    items: _ngoItems(),
+                    isExpanded: true,
+                    onChanged: _loading
+                        ? null
+                        : (v) => setState(() => _selectedNgoId = v),
+                    validator: (v) => v == null ? 'Select NGO' : null,
+                    iconStyleData: const IconStyleData(
+                      iconSize: 18,
+                      icon: Icon(
+                        LucideIcons.chevronDown,
+                        size: 18,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                    dropdownStyleData: const DropdownStyleData(
+                      maxHeight: 260,
+                      decoration: BoxDecoration(
+                        borderRadius:
+                            BorderRadius.all(Radius.circular(12)),
+                      ),
+                    ),
+                    menuItemStyleData: const MenuItemStyleData(
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _mobileController,
+                    decoration: const InputDecoration(
+                      labelText: 'Mobile Number',
+                      counterText: '',
+                    ),
+                    keyboardType: TextInputType.phone,
+                    maxLength: 10,
+                    enabled: !_loading,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             // Stacks on narrow phones so neither field gets squeezed.
             LayoutBuilder(
               builder: (context, box) {
-                final genderField = DropdownSearch<String>(
-                  selectedItem: _gender,
-                  items: _genderItems(),
-                  dropdownDecoratorProps: const DropDownDecoratorProps(
-                    dropdownSearchDecoration:
-                        InputDecoration(labelText: 'Gender'),
+                final genderField = DropdownButtonFormField2<String>(
+                  valueListenable: ValueNotifier<String?>(_gender),
+                  decoration: const InputDecoration(labelText: 'Gender'),
+                  hint: const Text('Select'),
+                  items: _genderItems()
+                      .map((g) => DropdownItem<String>(
+                            value: g,
+                            child: Text(g, overflow: TextOverflow.ellipsis),
+                          ))
+                      .toList(),
+                  isExpanded: true,
+                  onChanged: _loading
+                      ? null
+                      : (v) => setState(() => _gender = v),
+                  iconStyleData: const IconStyleData(
+                    iconSize: 18,
+                    icon: Icon(
+                      LucideIcons.chevronDown,
+                      size: 18,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
-                  popupProps: _stringSheet('Select gender'),
-                  enabled: !_loading,
-                  onChanged: (value) => setState(() => _gender = value),
+                  dropdownStyleData: const DropdownStyleData(
+                    maxHeight: 220,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.all(Radius.circular(12)),
+                    ),
+                  ),
+                  menuItemStyleData: const MenuItemStyleData(
+                    padding: EdgeInsets.symmetric(horizontal: 12),
+                  ),
                 );
                 final dobField = GestureDetector(
                   onTap: _loading ? null : _pickDob,
@@ -901,44 +1018,32 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
               },
             ),
             const SizedBox(height: 16),
-            DropdownSearch<String>(
-              selectedItem: _beneficiaryType,
-              items: _beneficiaryTypeItems(),
-              dropdownDecoratorProps: const DropDownDecoratorProps(
-                dropdownSearchDecoration:
-                    InputDecoration(labelText: 'Beneficiary Type'),
-              ),
-              popupProps: _stringSheet('Select beneficiary type'),
-              enabled: !_loading,
-              onChanged: (value) =>
-                  setState(() => _beneficiaryType = value),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _occupationController,
-              decoration: const InputDecoration(labelText: 'Occupation'),
-              textCapitalization: TextCapitalization.words,
-              enabled: !_loading,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _aadhaarController,
-              decoration: const InputDecoration(
-                labelText: 'Aadhaar Number',
-                helperText: 'Scan the Aadhaar card below to fill this in',
-              ),
-              keyboardType: TextInputType.number,
-              maxLength: 12,
-              enabled: !_loading,
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _certNoController,
-              decoration: const InputDecoration(
-                labelText: 'UDID / Certificate No.',
-              ),
-              textCapitalization: TextCapitalization.characters,
-              enabled: !_loading,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: TextFormField(
+                    controller: _occupationController,
+                    decoration:
+                        const InputDecoration(labelText: 'Occupation'),
+                    textCapitalization: TextCapitalization.words,
+                    enabled: !_loading,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextFormField(
+                    controller: _aadhaarController,
+                    decoration: const InputDecoration(
+                      labelText: 'Aadhaar Number',
+                      counterText: '',
+                    ),
+                    keyboardType: TextInputType.number,
+                    maxLength: 12,
+                    enabled: !_loading,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             TextFormField(
@@ -984,26 +1089,57 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
               maxLength: 6,
               enabled: !_loading,
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 16),
 
             // Disability — optional, because an imported record may legitimately
             // not have it yet and the operator may be here for another reason.
+            DropdownButtonFormField2<String>(
+              valueListenable: ValueNotifier<String?>(_disabilityType),
+              decoration: const InputDecoration(
+                labelText: 'Disability Type',
+              ),
+              hint: const Text('Select'),
+              items: _disabilityItems()
+                  .map((t) => DropdownItem<String>(
+                        value: t,
+                        child: Text(t, overflow: TextOverflow.ellipsis),
+                      ))
+                  .toList(),
+              isExpanded: true,
+              onChanged: _loading
+                  ? null
+                  : (v) => setState(() => _disabilityType = v),
+              iconStyleData: const IconStyleData(
+                iconSize: 18,
+                icon: Icon(
+                  LucideIcons.chevronDown,
+                  size: 18,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              dropdownStyleData: const DropdownStyleData(
+                maxHeight: 260,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.all(Radius.circular(12)),
+                ),
+              ),
+              menuItemStyleData: const MenuItemStyleData(
+                padding: EdgeInsets.symmetric(horizontal: 12),
+              ),
+            ),
+            const SizedBox(height: 16),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   flex: 3,
-                  child: DropdownSearch<String>(
-                    selectedItem: _disabilityType,
-                    items: _disabilityItems(),
-                    dropdownDecoratorProps: const DropDownDecoratorProps(
-                      dropdownSearchDecoration:
-                          InputDecoration(labelText: 'Disability Type'),
+                  child: TextFormField(
+                    controller: _certNoController,
+                    decoration: const InputDecoration(
+                      labelText: 'UDID / Certificate No.',
                     ),
-                    popupProps: _stringSheet('Select disability type'),
+                    textCapitalization: TextCapitalization.characters,
                     enabled: !_loading,
-                    onChanged: (value) =>
-                        setState(() => _disabilityType = value),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1187,7 +1323,6 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
       ),
     );
     if (bytes == null || bytes.isEmpty || !mounted) return;
-    setState(() => _photoBusy = true);
     try {
       final dataUrl = await compute(photoDataUrl, bytes);
       if (!mounted) return;
@@ -1199,8 +1334,6 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
     } catch (e) {
       if (!mounted) return;
       showAppSnackbar(context, 'Could not use that photo: $e', error: true);
-    } finally {
-      if (mounted) setState(() => _photoBusy = false);
     }
   }
 
@@ -1229,10 +1362,21 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
 
   List<Widget> _documentsSection() {
     if (_loadingFiles) {
-      return const [
-        SkeletonCardRows(rows: 3, leadingSize: 32, leadingRadius: 8),
+      return [
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: _docSkeletonTile()),
+              const SizedBox(width: 10),
+              Expanded(child: _docSkeletonTile()),
+            ],
+          ),
+        ),
       ];
     }
+    final canUpload = !_docs.every(_docFiled);
+
     return [
       if (_loadFilesError != null)
         Padding(
@@ -1241,108 +1385,254 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
             'Could not check documents already on file ($_loadFilesError). '
             'You can still add one below.',
             style: const TextStyle(
-                fontSize: 11.5, color: AppColors.textSecondary),
+              fontSize: 11.5,
+              color: AppColors.textSecondary,
+            ),
           ),
         ),
-      InkWell(
-        onTap: _loading ? null : _uploadDocument,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppColors.dashedBorder),
-          ),
-          child: const Column(
-            children: [
-              Icon(Icons.upload_rounded, size: 26, color: AppColors.primaryBlue),
-              SizedBox(height: 8),
-              Text(
-                'Add a document',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-            ],
-          ),
-        ),
+      LayoutBuilder(
+        builder: (context, box) {
+          if (box.maxWidth < 300) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < _docs.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 10),
+                  _docStatusRow(_docs[i]),
+                ],
+              ],
+            );
+          }
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < _docs.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 10),
+                  Expanded(child: _docStatusRow(_docs[i])),
+                ],
+              ],
+            ),
+          );
+        },
       ),
-      const SizedBox(height: 12),
-      ..._docs.map((d) => Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _docStatusRow(d),
-          )),
+      if (canUpload) ...[
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: _loading ? null : _uploadDocument,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 46),
+              backgroundColor: AppColors.primaryBlueSoft,
+              foregroundColor: AppColors.addBeneficiaryText,
+              side: BorderSide.none,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            icon: const Icon(Icons.upload_file_rounded, size: 18),
+            label: const Text(
+              'Upload document',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
+      ],
     ];
   }
 
-  Widget _docStatusRow(_PendingDoc doc) {
-    final attached = doc.base64 != null;
-    final existing = _existingCount(doc.type);
-    final filed = attached || existing > 0;
-    final subtitle = attached
-        ? 'Ready to upload on save'
-        : existing > 0
-            ? '$existing on file'
-            : 'Not on file yet';
+  Widget _docSkeletonTile() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: AppColors.surfaceSoft,
-        borderRadius: BorderRadius.circular(14),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.divider),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(
-            filed ? LucideIcons.checkCircle : LucideIcons.camera,
-            size: 18,
-            color: filed ? AppColors.successGreen : AppColors.textTertiary,
+          const SkeletonBox(
+            width: double.infinity,
+            height: 86,
+            borderRadius: 12,
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  doc.label,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                      fontSize: 11, color: AppColors.textSecondary),
-                ),
-              ],
-            ),
+          const SizedBox(height: 8),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: SkeletonBox(width: 52, height: 16, borderRadius: 20),
           ),
-          if (attached)
-            IconButton(
-              onPressed: _loading
-                  ? null
-                  : () => setState(() {
-                        doc.base64 = null;
-                        doc.name = null;
-                      }),
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              tooltip: 'Remove ${doc.label}',
-              icon: const Icon(Icons.delete_outline,
-                  size: 20, color: AppColors.textTertiary),
-            ),
         ],
       ),
     );
   }
 
+  Widget _docStatusRow(_PendingDoc doc) {
+    final attached = doc.base64 != null && doc.base64!.isNotEmpty;
+    final existing = _existingCount(doc.type);
+    final filed = attached || existing > 0;
+
+    Map<String, dynamic>? existingDoc;
+    if (doc.type == _DocType.udid) {
+      existingDoc =
+          _existingDocLatest[_docUdid] ?? _existingDocLatest[_docDisability];
+    } else {
+      existingDoc = _existingDocLatest[_docTypeId(doc.type)];
+    }
+
+    final subtitle = attached
+        ? 'Ready to upload'
+        : existing > 0
+            ? 'On file'
+            : 'Missing';
+    final statusColor = filed ? AppColors.successGreen : AppColors.warning;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.divider),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  height: 86,
+                  child: _docPreview(doc, existingDoc),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: filed
+                        ? AppColors.successGreenSoft
+                        : const Color(0xFFFFF7E6),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w600,
+                      color: statusColor,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (attached || existingDoc != null)
+          Positioned(
+            right: 8,
+            top: 8,
+            child: Material(
+              color: AppColors.surface,
+              shape: const CircleBorder(),
+              elevation: 2,
+              shadowColor: const Color(0x33111827),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: _loading
+                    ? null
+                    : () {
+                        if (attached) {
+                          setState(() {
+                            doc.base64 = null;
+                            doc.name = null;
+                          });
+                        } else if (existingDoc != null) {
+                          _deleteExistingDoc(existingDoc, doc);
+                        }
+                      },
+                child: Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.close,
+                    size: 15,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Full-width preview of the document (new scan or the one on file). Falls
+  /// back to a file icon when nothing has been captured yet.
+  Widget _docPreview(_PendingDoc doc, Map<String, dynamic>? existingDoc) {
+    Widget? image;
+    if (doc.base64 != null && doc.base64!.isNotEmpty) {
+      image = Image.memory(
+        base64Decode(doc.base64!),
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      );
+    } else {
+      final url = existingDoc?['file_url']?.toString() ?? '';
+      if (url.isNotEmpty) {
+        image = Image.network(
+          resolveMediaUrl(url),
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        );
+      }
+    }
+    return Container(
+      color: AppColors.primaryBlueSoft,
+      alignment: Alignment.center,
+      child: image ??
+          const Icon(
+            Icons.description_outlined,
+            size: 30,
+            color: AppColors.primaryBlue,
+          ),
+    );
+  }
+
   Widget _fingerprintsSection() {
     if (_loadingFiles) {
-      return const SkeletonCardRows(rows: 1, leadingSize: 32, leadingRadius: 8);
+      return SizedBox(
+        height: 92,
+        child: Row(
+          children: [
+            for (var i = 0; i < 4; i++) ...[
+              if (i > 0) const SizedBox(width: 14),
+              Column(
+                children: [
+                  const SkeletonBox(
+                    width: 62,
+                    height: 62,
+                    borderRadius: 31,
+                  ),
+                  const SizedBox(height: 6),
+                  SkeletonBox(
+                    width: i == 3 ? 28 : 52,
+                    height: 9,
+                    borderRadius: 4,
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
     }
     if (_code.isEmpty) {
       return const Text(
@@ -1584,21 +1874,6 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
 
   // ---- NGO dropdown -------------------------------------------------------
 
-  /// Clean, searchable bottom-sheet picker used by every dropdown (same as
-  /// the registration sheet).
-  PopupProps<String> _stringSheet(String title) {
-    return PopupProps<String>.modalBottomSheet(
-      showSearchBox: true,
-      title: Text(title),
-      searchFieldProps: const TextFieldProps(
-        decoration: InputDecoration(hintText: 'Search'),
-      ),
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.6,
-      ),
-    );
-  }
-
   List<String> _ngoIdItems() {
     final ids = <String>[];
     for (final n in _ngos) {
@@ -1606,6 +1881,16 @@ class _EditBeneficiaryPageState extends State<EditBeneficiaryPage> {
       if (id.isNotEmpty && !ids.contains(id)) ids.add(id);
     }
     return ids;
+  }
+
+  List<DropdownItem<String>> _ngoItems() {
+    return [
+      for (final id in _ngoIdItems())
+        DropdownItem<String>(
+          value: id,
+          child: Text(_ngoName(id), overflow: TextOverflow.ellipsis),
+        ),
+    ];
   }
 
   String _ngoName(String id) {

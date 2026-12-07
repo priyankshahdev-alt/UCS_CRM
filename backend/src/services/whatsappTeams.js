@@ -1,6 +1,7 @@
 import db from '../config/db.js';
 import { getSetting } from '../models/settingsModel.js';
 import { groupAssignmentRows, normalizeTeam, normalizeTeamList } from '../lib/assignmentTeams.js';
+import { syncBsctPromptForAssignment } from './openwaAiPromptSync.js';
 
 export { groupAssignmentRows, normalizeTeam };
 
@@ -208,6 +209,28 @@ export async function replaceNumberTeams(numberId, ngoId, teams, assignedBy = nu
         assigned_by: assignedBy,
       })),
     );
+    // A number newly assigned to BSCT should receive the BSCT wide prompt
+    // without the operator having to open the NGO tab. Fire-and-forget: the
+    // assignment must not wait on (or fail with) the gateway round-trip.
+    void (async () => {
+      try {
+        const { data: number } = await db
+          .from('whatsapp_numbers')
+          .select('session_id')
+          .eq('id', numberId)
+          .maybeSingle();
+        if (!number?.session_id) return;
+        const result = await syncBsctPromptForAssignment({
+          sessionId: number.session_id,
+          ngoId,
+        });
+        if (!result?.ok) {
+          console.warn('BSCT AI prompt sync skipped:', result?.reason || 'unknown');
+        }
+      } catch (error) {
+        console.warn('BSCT AI prompt sync failed:', error?.message || error);
+      }
+    })();
   }
   return unique;
 }

@@ -161,7 +161,7 @@ class AppTheme {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
-        showDragHandle: true,
+        showDragHandle: false,
         dragHandleColor: Color(0xFFD1D5DB),
       ),
       dialogTheme: const DialogThemeData(
