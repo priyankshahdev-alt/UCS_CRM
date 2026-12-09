@@ -463,6 +463,94 @@ test('Nov rule: reporting on 11 Nov keeps the holidays paid', () => {
   assert.ok(!r.absentDatesAfterJoin.includes('2026-11-09'));
 });
 
+test('Nov rule: approved leave on 11 Nov keeps the holidays paid', () => {
+  const dim = daysInMonth(2026, 10);
+  const r = paid({
+    year: 2026,
+    month: 10,
+    daysInMonth: dim,
+    records: novWeekdayRecords({ skip: ['2026-11-09', '2026-11-10', '2026-11-11'] }),
+    createdAt: '2026-01-01T04:00:00.000Z',
+    holidayDates: ['2026-11-09', '2026-11-10'],
+    includeHolidayPay: true,
+    viewingToday: dim,
+    leaves: [{ id: 'l1', type: 'full_day', status: 'approved', leave_date: '2026-11-11' }],
+  });
+  assert.equal(r.holidayPaidDays, 2);
+  assert.deepEqual(r.forfeitedHolidayDates, []);
+  assert.ok(!r.absentDatesAfterJoin.includes('2026-11-09'));
+  assert.ok(!r.absentDatesAfterJoin.includes('2026-11-10'));
+});
+
+test('Nov rule: pending full-day leave on 11 Nov keeps the holidays paid', () => {
+  const dim = daysInMonth(2026, 10);
+  const r = paid({
+    year: 2026,
+    month: 10,
+    daysInMonth: dim,
+    records: novWeekdayRecords({ skip: ['2026-11-09', '2026-11-10', '2026-11-11'] }),
+    createdAt: '2026-01-01T04:00:00.000Z',
+    holidayDates: ['2026-11-09', '2026-11-10'],
+    includeHolidayPay: true,
+    viewingToday: dim,
+    leaves: [{ id: 'l2', type: 'full_day', status: 'pending', leave_date: '2026-11-11' }],
+  });
+  assert.equal(r.holidayPaidDays, 2);
+  assert.deepEqual(r.forfeitedHolidayDates, []);
+});
+
+test('Nov rule: 11 Nov declared as a holiday keeps all three days paid', () => {
+  const dim = daysInMonth(2026, 10);
+  const r = paid({
+    year: 2026,
+    month: 10,
+    daysInMonth: dim,
+    records: novWeekdayRecords({ skip: ['2026-11-09', '2026-11-10', '2026-11-11'] }),
+    createdAt: '2026-01-01T04:00:00.000Z',
+    holidayDates: ['2026-11-09', '2026-11-10', '2026-11-11'],
+    includeHolidayPay: true,
+    viewingToday: dim,
+  });
+  assert.equal(r.holidayPaidDays, 3);
+  assert.deepEqual(r.forfeitedHolidayDates, []);
+  assert.ok(!r.absentDatesAfterJoin.includes('2026-11-09'));
+  assert.ok(!r.absentDatesAfterJoin.includes('2026-11-10'));
+  assert.ok(!r.absentDatesAfterJoin.includes('2026-11-11'));
+});
+
+test('Nov rule: pending half-day leave does not excuse a full-day trigger', () => {
+  const dim = daysInMonth(2026, 10);
+  const r = paid({
+    year: 2026,
+    month: 10,
+    daysInMonth: dim,
+    records: novWeekdayRecords({ skip: ['2026-11-09', '2026-11-10', '2026-11-11'] }),
+    createdAt: '2026-01-01T04:00:00.000Z',
+    holidayDates: ['2026-11-09', '2026-11-10'],
+    includeHolidayPay: true,
+    viewingToday: dim,
+    leaves: [{ id: 'l3', type: 'half_day', status: 'pending', leave_date: '2026-11-11' }],
+  });
+  assert.deepEqual(r.forfeitedHolidayDates, ['2026-11-09', '2026-11-10']);
+});
+
+test('Nov rule: rejected leave on 11 Nov still forfeits the holidays', () => {
+  const dim = daysInMonth(2026, 10);
+  const r = paid({
+    year: 2026,
+    month: 10,
+    daysInMonth: dim,
+    records: novWeekdayRecords({ skip: ['2026-11-09', '2026-11-10', '2026-11-11'] }),
+    createdAt: '2026-01-01T04:00:00.000Z',
+    holidayDates: ['2026-11-09', '2026-11-10'],
+    includeHolidayPay: true,
+    viewingToday: dim,
+    leaves: [{ id: 'l4', type: 'full_day', status: 'rejected', leave_date: '2026-11-11' }],
+  });
+  assert.deepEqual(r.forfeitedHolidayDates, ['2026-11-09', '2026-11-10']);
+  assert.equal(r.holidayPaidDays, 0);
+});
+
 // --- Joiners from AFTER the exported month ---------------------------------
 
 test('a worker who joined after the month scores a full zero', () => {

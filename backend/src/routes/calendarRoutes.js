@@ -52,12 +52,28 @@ router.get('/', authenticateRole('super_admin', 'admin', 'hr', 'accounts', 'recr
       location: e.location,
     }));
 
+    // Normalise a holiday date to a plain IST calendar day. The DB column is a
+    // DATE, but a client/driver that serialises it as a timestamp would
+    // otherwise produce keys such as `2026-11-08T18:30:00.000Z` and drop the
+    // holiday from the worker's calendar (the app paints that as absent).
+    const holidayYmd = (value) => {
+      const raw = String(value || '').trim();
+      if (!raw) return '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+      const parsed = new Date(raw);
+      if (isNaN(parsed.getTime())) return '';
+      const ist = new Date(parsed.getTime() + 5.5 * 60 * 60 * 1000);
+      return ist.toISOString().slice(0, 10);
+    };
+
     const holidays = (holidaysRes.data || [])
       .filter(h => !ngoId || !h.ngo_id || h.ngo_id === ngoId)
+      .map(h => ({ ...h, date: holidayYmd(h.date) }))
       .filter(h => {
-        const d = new Date(h.date + 'T00:00:00');
-        if (h.is_recurring) return d.getMonth() + 1 === m;
-        return d.getFullYear() === y && d.getMonth() + 1 === m;
+        if (!h.date) return false;
+        const [hy, hm] = h.date.split('-').map(Number);
+        if (h.is_recurring) return hm === m;
+        return hy === y && hm === m;
       })
       .map(h => ({
         id: h.id,

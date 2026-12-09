@@ -1,7 +1,7 @@
 import { getMonthsEmployed } from './incentive.js';
 import { calcLateDeductionDays, getLateThresholds, resolveLateGrace } from './latePolicy.js';
 import { isVoluntarySunday, newSundayRules } from './sundayRules.js';
-import { findUnauthorizedAbsences } from './absenceRules.js';
+import { findUnauthorizedAbsences, expandLeaveDatesForDetection } from './absenceRules.js';
 
 const pad = n => String(n).padStart(2, '0');
 
@@ -19,10 +19,15 @@ export function getCompensatoryWorkdays(month) {
 
 // One-off holiday forfeiture rules, keyed by `YYYY-MM`.
 //
-// Nov 2026: Diwali was declared on 9 and 10 Nov. Anyone who did not come in on
-// 11 Nov (the next working day) forfeits those two paid holiday days too — they
-// count as absent/deducted. This is deliberately month-scoped: no other month
-// is affected unless a rule is added here.
+// Nov 2026: Diwali was declared on 9 and 10 Nov. Anyone who *skipped* 11 Nov
+// (the next working day) without any leave forfeits those two paid holiday days
+// too — they count as absent/deducted. This is deliberately month-scoped: no
+// other month is affected unless a rule is added here.
+//
+// "Skipped" is strict: the trigger day must itself be a working day for this
+// worker and must be a genuine unauthorized absence. If 11 Nov was a declared
+// holiday, a Sunday, or covered by an approved/pending leave, the holidays stay
+// paid — an authorized day off must never turn the two holidays into absences.
 export const HOLIDAY_FORFEITURE_RULES = {
   '2026-11': [
     {
@@ -261,8 +266,19 @@ export function computePaidDays({ year, month, daysInMonth, records, createdAt, 
   const records2 = [...records, ...fabricated];
 
   // Month-scoped forfeiture: see HOLIDAY_FORFEITURE_RULES above. If the worker
-  // did not report on the trigger day, the listed holidays are not paid and are
-  // reported as absent too. A real punch on a holiday keeps that day present.
+  // skipped the trigger day without any leave, the listed holidays are not paid
+  // and are reported as absent too. A real punch on a holiday keeps that day
+  // present, and an authorized day off on the trigger (holiday / Sunday /
+  // approved or pending leave) is never treated as skipping work.
+  //
+  // Pending half-day leave does not excuse a full-day trigger: it only covers
+  // part of the day, so a full absence there is still unauthorized.
+  const excusedTriggerDates = new Set();
+  for (const leave of leaves || []) {
+    if (leave?.status !== 'approved' && leave?.status !== 'pending') continue;
+    if (leave.status === 'pending' && leave.type === 'half_day') continue;
+    for (const date of expandLeaveDatesForDetection(leave)) excusedTriggerDates.add(date);
+  }
   const forfeitedHolidayDates = new Set();
   const appliedHolidayForfeiture = [];
   for (const rule of getHolidayForfeitureRules(year, month)) {
@@ -270,8 +286,14 @@ export function computePaidDays({ year, month, daysInMonth, records, createdAt, 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(trigger)) continue;
     if (beforeJoinSet.has(trigger)) continue;
     if (Number(trigger.slice(8, 10)) > viewDay) continue;
+    // A holiday or Sunday is not a working day, so there is nothing to report
+    // on and no reason to punish the previous holidays.
+    if (holidaySet.has(trigger)) continue;
+    if (new Date(trigger + 'T00:00:00Z').getUTCDay() === 0) continue;
+    if (excusedTriggerDates.has(trigger)) continue;
     const triggerRec = records2.find((r) => String(r.date).slice(0, 10) === trigger);
-    const didNotReport = !triggerRec || triggerRec.status === 'absent' || triggerRec.status === 'leave';
+    if (triggerRec && triggerRec.status === 'leave') continue;
+    const didNotReport = !triggerRec || triggerRec.status === 'absent';
     if (!didNotReport) continue;
     for (const holiday of rule.holidayDates || []) {
       const date = String(holiday).slice(0, 10);

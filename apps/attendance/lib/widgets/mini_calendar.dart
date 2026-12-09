@@ -75,13 +75,19 @@ class MiniCalendar extends StatelessWidget {
               // A declared holiday is a paid day. Attendance history has no row
               // for it, so without this override a weekday holiday falls into
               // the red “no status = absent” branch below.
-              final effectiveStatus = forfeitedHolidays.contains(key)
-                  ? 'absent'
-                  : calTypes.contains('holiday') &&
-                        (status == null ||
-                            status == 'absent' ||
-                            status == 'leave')
+              //
+              // The holiday wins over the forfeiture flag too: a declared
+              // holiday must never render as a red absence. When the salary
+              // rule really did forfeit it, a small red dot below still marks
+              // the deduction without mislabelling the day.
+              final isHoliday =
+                  calTypes.contains('holiday') &&
+                  (status == null || status == 'absent' || status == 'leave');
+              final forfeitedHoliday = forfeitedHolidays.contains(key);
+              final effectiveStatus = isHoliday
                   ? 'holiday'
+                  : forfeitedHoliday
+                  ? 'absent'
                   : status;
               final wd = DateTime(year, month, dayNum).weekday;
               final isToday = isCurrentMonth && dayNum == now.day;
@@ -129,8 +135,9 @@ class MiniCalendar extends StatelessWidget {
                 }
               }
 
-              // A Sunday cut by the salary rules is highlighted in red.
-              if (deductedSundays.contains(key)) {
+              // A Sunday cut by the salary rules is highlighted in red, but a
+              // declared holiday that falls on a Sunday keeps its holiday tone.
+              if (deductedSundays.contains(key) && !isHoliday) {
                 bg = const Color(0xFFFDEAEA);
                 fg = const Color(0xFFB42318);
                 filled = true;
@@ -209,6 +216,19 @@ class MiniCalendar extends StatelessWidget {
                                         ),
                                       ),
                                   ],
+                                ),
+                              ),
+                            if (isHoliday && forfeitedHoliday)
+                              Positioned(
+                                top: 4,
+                                right: 4,
+                                child: Container(
+                                  width: 4,
+                                  height: 4,
+                                  decoration: const BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Color(0xFFB42318),
+                                  ),
                                 ),
                               ),
                           ],

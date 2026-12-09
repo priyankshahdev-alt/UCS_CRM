@@ -1308,7 +1308,10 @@ export const getWorkerAttendanceByName = async (month, name) => {
     .lte('date', endDate);
   const holidaySet = new Set((hErr || !holidays ? [] : holidays).map(h => String(h.date).slice(0, 10)));
 
-  // Month-scoped holiday forfeiture (mirrors computePaidDays).
+  // Month-scoped holiday forfeiture (mirrors computePaidDays). The trigger must
+  // be a genuine unauthorized absence on a working day: a declared holiday, a
+  // Sunday, or any leave-covered date is not "skipping work" and leaves the
+  // November holidays paid.
   const forfeitedHolidaySet = new Set();
   {
     const joinYmd = String(worker.created_at || '').slice(0, 10);
@@ -1316,8 +1319,11 @@ export const getWorkerAttendanceByName = async (month, name) => {
       const trigger = String(rule.triggerDate || '').slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(trigger)) continue;
       if (joinYmd && trigger < joinYmd) continue;
+      if (holidaySet.has(trigger)) continue;
+      if (new Date(trigger + 'T00:00:00Z').getUTCDay() === 0) continue;
+      if (leaveDates.has(trigger)) continue;
       const triggerRec = records.find((r) => String(r.date).slice(0, 10) === trigger);
-      if (triggerRec && ['present', 'late', 'half-day'].includes(triggerRec.status)) continue;
+      if (triggerRec && ['present', 'late', 'half-day', 'leave'].includes(triggerRec.status)) continue;
       for (const holiday of rule.holidayDates || []) {
         const date = String(holiday).slice(0, 10);
         if (!holidaySet.has(date) || (joinYmd && date < joinYmd)) continue;

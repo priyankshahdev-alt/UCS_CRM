@@ -611,6 +611,7 @@ export default function EmployeeDetail({ worker, onBack, onOffboard, accountsMod
     holidayDates: [...holidayDates],
     records: empAttendance.filter(a => a.date?.startsWith(monthKey)),
     workerCreatedAt: data?.created_at,
+    leaves: empLeaves,
   }));
   const paidHolidayDates = new Set([...holidayDates].filter(d => !forfeitedHolidayDates.has(d)));
   const daysInMonth = new Date(yr, mo, 0).getDate();

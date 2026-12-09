@@ -52,13 +52,17 @@ class MiniCalendar extends StatelessWidget {
                 final calTypes = calendarDates[key] ?? <String>[];
                 // A declared holiday is a paid day. Attendance history has no row
                 // for it, so without this override a weekday holiday falls into
-                // the red “no status = absent” branch below.
-                final effectiveStatus = forfeitedHolidays.contains(key)
+                // the red “no status = absent” branch below. A declared holiday
+                // also wins over the forfeiture flag: it must never render as a
+                // red absence.
+                final isHoliday = calTypes.contains('holiday') &&
+                    (status == null || status == 'absent' || status == 'leave');
+                final forfeitedHoliday = forfeitedHolidays.contains(key);
+                final effectiveStatus = isHoliday
+                    ? 'holiday'
+                    : forfeitedHoliday
                     ? 'absent'
-                    : calTypes.contains('holiday')
-                        && (status == null || status == 'absent' || status == 'leave')
-                        ? 'holiday'
-                        : status;
+                    : status;
                 final wd = DateTime(year, month, dayNum).weekday;
                 final isWeekend = wd == DateTime.saturday || wd == DateTime.sunday;
                 final isToday = isCurrentMonth && dayNum == now.day;
@@ -111,10 +115,10 @@ class MiniCalendar extends StatelessWidget {
                   hasBorder = true;
                 }
 
-                // A Sunday cut by the salary rules (clubbed with an absent
-                // Sat/Mon, unpaid or extra) is highlighted in red.
+                // A Sunday cut by the salary rules is highlighted in red, but a
+                // declared holiday keeps its holiday tone.
                 final isDeductedSunday = deductedSundays.contains(key);
-                if (isDeductedSunday) {
+                if (isDeductedSunday && !isHoliday) {
                   bg = const Color(0xFFffdad6);
                   fg = const Color(0xFFba1a1a);
                   filled = true;

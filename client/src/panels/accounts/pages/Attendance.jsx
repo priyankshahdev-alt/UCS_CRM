@@ -84,6 +84,20 @@ export async function exportAttendanceSheet(exportFrom, exportTo, preload) {
         .map((h) => String(h.date || '').slice(0, 10)),
     );
 
+    // Leave dates matter to the holiday-forfeiture rule: a genuine no-show is
+    // not a no-show when an approved/pending leave covers the trigger day.
+    let leaves = preload?.leaves;
+    if (!leaves) {
+      try { leaves = await apiGet('/leaves'); } catch { leaves = []; }
+    }
+    const leavesByWorker = new Map();
+    for (const leave of Array.isArray(leaves) ? leaves : []) {
+      const workerId = leave?.worker_id;
+      if (!workerId) continue;
+      if (!leavesByWorker.has(workerId)) leavesByWorker.set(workerId, []);
+      leavesByWorker.get(workerId).push(leave);
+    }
+
     const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const days = [];
     const cur = new Date(exportFrom + 'T00:00:00+05:30');
@@ -131,6 +145,7 @@ export async function exportAttendanceSheet(exportFrom, exportTo, preload) {
           holidayDates: [...holidaySet],
           records: workerRecords,
           workerCreatedAt: w.created_at,
+          leaves: leavesByWorker.get(w.id) || [],
         }).forEach((d) => forfeited.add(d));
       }
       let present = 0, absent = 0, holiday = 0, sunday = 0, halfDay = 0, lateMinutes = 0;
@@ -226,6 +241,7 @@ export default function Attendance() {
   const [todayRecords, setTodayRecords] = useState([]);
   const [allRecords, setAllRecords] = useState([]);
   const [holidays, setHolidays] = useState([]);
+  const [leaves, setLeaves] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('active');
@@ -281,15 +297,18 @@ export default function Attendance() {
         apiGet('/attendance/today-all'),
         apiGet('/attendance/all'),
         apiGet('/holidays'),
+        apiGet('/leaves'),
       ]);
       const workersData = results[0].status === 'fulfilled' ? results[0].value : [];
       const attendanceData = results[1].status === 'fulfilled' ? results[1].value : [];
       const allData = results[2].status === 'fulfilled' ? results[2].value : [];
       const holidayData = results[3].status === 'fulfilled' ? results[3].value : [];
+      const leaveData = results[4].status === 'fulfilled' ? results[4].value : [];
       setWorkers(workersData || []);
       setTodayRecords(attendanceData || []);
       setAllRecords(Array.isArray(allData) ? allData : []);
       setHolidays(Array.isArray(holidayData) ? holidayData : []);
+      setLeaves(Array.isArray(leaveData) ? leaveData : []);
     } catch (e) {
       console.error(e);
       setLoadError(true);
@@ -344,7 +363,7 @@ export default function Attendance() {
     // can drive the same export through its month-picker modal; here we just
     // hand it the data this page already has loaded.
     const [from, to] = exportRange();
-    exportAttendanceSheet(from, to, { workers, allRecords, holidays });
+    exportAttendanceSheet(from, to, { workers, allRecords, holidays, leaves });
     setExportOpen(false);
   };
 
@@ -454,6 +473,7 @@ export default function Attendance() {
       holidayDates: [...workerHolidaySet],
       records: workerMonthRecords,
       workerCreatedAt: selectedWorker.created_at,
+      leaves: leaves.filter((l) => l.worker_id === selectedWorker.id),
     }));
 
     const resolveStatus = (rec, dow, dateStr) => {

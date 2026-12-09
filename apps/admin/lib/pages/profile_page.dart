@@ -329,24 +329,49 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> _fetchCalendar({int? year, int? month}) async {
     try {
-      final n = DateTime.now();
-      final y = year ?? n.year;
-      final m = month ?? n.month;
+      // Default to the month on screen, not "today": switching back to the
+      // Profile tab while viewing a past month must not fetch (and then drop)
+      // the current month's calendar.
+      final y = year ?? _calYear;
+      final m = month ?? _calMonth;
       final data = await ApiService.getCalendar(year: y, month: m);
       final Map<String, List<String>> calMap = {};
+
+      // The API normally sends a plain `YYYY-MM-DD`, but a timestamp
+      // (`...T18:30:00.000Z`) would not match the calendar's day keys and the
+      // holiday would be painted as a red absence. Normalise everything to an
+      // IST calendar day before building the map.
+      String? ymd(dynamic value) {
+        final raw = value?.toString().trim() ?? '';
+        if (raw.isEmpty) return null;
+        if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw)) return raw;
+        final parsed = DateTime.tryParse(raw);
+        if (parsed == null) return null;
+        final ist = parsed.isUtc
+            ? parsed.add(const Duration(hours: 5, minutes: 30))
+            : parsed;
+        return '${ist.year}-${ist.month.toString().padLeft(2, '0')}-${ist.day.toString().padLeft(2, '0')}';
+      }
+
+      void addDate(dynamic value, String type) {
+        final key = ymd(value);
+        if (key != null) calMap.putIfAbsent(key, () => []).add(type);
+      }
+
       for (final e in (data['events'] as List? ?? [])) {
-        final d = e['date']?.toString();
-        if (d != null) calMap.putIfAbsent(d, () => []).add('event');
+        addDate(e['date'], 'event');
       }
       for (final h in (data['holidays'] as List? ?? [])) {
-        final d = h['date']?.toString();
-        if (d != null) calMap.putIfAbsent(d, () => []).add('holiday');
+        addDate(h['date'], 'holiday');
       }
       for (final b in (data['birthdays'] as List? ?? [])) {
-        final d = b['date']?.toString();
-        if (d != null) calMap.putIfAbsent(d, () => []).add('birthday');
+        addDate(b['date'], 'birthday');
       }
-      if (mounted) setState(() => _calendarDates = calMap);
+
+      // A slow response for an older month must not overwrite the month the
+      // user is looking at now.
+      if (!mounted || y != _calYear || m != _calMonth) return;
+      setState(() => _calendarDates = calMap);
     } catch (_) {}
   }
 
