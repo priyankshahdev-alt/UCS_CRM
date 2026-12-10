@@ -3778,6 +3778,8 @@ class _AttendanceSheetState extends State<_AttendanceSheet> {
   late double _lateDeductionDays;
   late Map<String, String> _statusByDate;
   late Map<String, Map<String, dynamic>> _historyByDate;
+  Map<String, List<String>> _calendarDates = {};
+  Set<String> _forfeitedHolidays = {};
   String? _selectedDate;
   bool _loading = false;
   double _dragOffset = 0;
@@ -3797,6 +3799,61 @@ class _AttendanceSheetState extends State<_AttendanceSheet> {
     _lateDeductionDays = widget.lateDeductionDays;
     _statusByDate = widget.statusByDate;
     _historyByDate = widget.historyByDate;
+    // The sheet opens with the summary already loaded; fetch only the calendar
+    // extras so a declared holiday never falls into the red "no record" cell.
+    _loadCalendarExtras(_year, _month);
+  }
+
+  String? _calendarYmd(dynamic value) {
+    final raw = value?.toString().trim() ?? '';
+    if (raw.isEmpty) return null;
+    if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(raw)) return raw;
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return null;
+    final ist = parsed.isUtc
+        ? parsed.add(const Duration(hours: 5, minutes: 30))
+        : parsed;
+    return '${ist.year}-${ist.month.toString().padLeft(2, '0')}-${ist.day.toString().padLeft(2, '0')}';
+  }
+
+  Map<String, List<String>> _calendarMapFrom(Map<String, dynamic> data) {
+    final map = <String, List<String>>{};
+    void add(dynamic value, String type) {
+      final key = _calendarYmd(value);
+      if (key != null) map.putIfAbsent(key, () => []).add(type);
+    }
+
+    for (final e in (data['events'] as List? ?? [])) {
+      add(e['date'], 'event');
+    }
+    for (final h in (data['holidays'] as List? ?? [])) {
+      add(h['date'], 'holiday');
+    }
+    for (final b in (data['birthdays'] as List? ?? [])) {
+      add(b['date'], 'birthday');
+    }
+    return map;
+  }
+
+  Set<String> _forfeitedFrom(Map<String, dynamic>? breakdown) {
+    final dates = breakdown?['forfeitedHolidayDates'];
+    if (dates is! List) return <String>{};
+    return dates.map((d) => d.toString()).where((s) => s.isNotEmpty).toSet();
+  }
+
+  Future<void> _loadCalendarExtras(int year, int month) async {
+    try {
+      final calFuture = ApiService.getCalendar(year: year, month: month);
+      final breakdownFuture =
+          ApiService.getMySalaryBreakdown(year: year, month: month);
+      final calData = await calFuture;
+      final breakdown = await breakdownFuture;
+      if (!mounted || _year != year || _month != month) return;
+      setState(() {
+        _calendarDates = _calendarMapFrom(calData);
+        _forfeitedHolidays = _forfeitedFrom(breakdown);
+      });
+    } catch (_) {}
   }
 
   bool get _atCurrentMonth {
@@ -3831,6 +3888,8 @@ class _AttendanceSheetState extends State<_AttendanceSheet> {
         return (AppPalette.ocean, 'Leave');
       case 'half-day':
         return (const Color(0xFF7E22CE), 'Half Day');
+      case 'holiday':
+        return (AppPalette.ocean, 'Holiday');
       default:
         return (AppPalette.muted, 'No record');
     }
@@ -3849,9 +3908,14 @@ class _AttendanceSheetState extends State<_AttendanceSheet> {
       final results = await Future.wait([
         ApiService.getHistory(),
         ApiService.getMySalaryBreakdown(year: year, month: month),
+        ApiService.getCalendar(
+          year: year,
+          month: month,
+        ).catchError((_) => <String, dynamic>{}),
       ]);
       final history = results[0] as List<dynamic>;
       final breakdown = results[1] as Map<String, dynamic>?;
+      final calData = results[2] as Map<String, dynamic>;
 
       int present = 0, absent = 0, late = 0, leave = 0, halfDay = 0;
       final statusMap = <String, String>{};
@@ -3909,6 +3973,8 @@ class _AttendanceSheetState extends State<_AttendanceSheet> {
         _percent = percent;
         _statusByDate = statusMap;
         _historyByDate = detailMap;
+        _calendarDates = _calendarMapFrom(calData);
+        _forfeitedHolidays = _forfeitedFrom(breakdown);
         _loading = false;
       });
     } catch (_) {
@@ -3936,7 +4002,18 @@ class _AttendanceSheetState extends State<_AttendanceSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final detail = _selectedDate == null ? null : _historyByDate[_selectedDate];
+    final rawDetail = _selectedDate == null
+        ? null
+        : _historyByDate[_selectedDate];
+    final selectedTypes = _selectedDate == null
+        ? const <String>[]
+        : (_calendarDates[_selectedDate] ?? const <String>[]);
+    // A declared holiday has no attendance row, so tapping it must still read
+    // as "Holiday" instead of "No record".
+    final detail = rawDetail ??
+        (selectedTypes.contains('holiday')
+            ? <String, dynamic>{'status': 'holiday'}
+            : null);
 
     return SafeArea(
       top: false,
@@ -4147,6 +4224,8 @@ class _AttendanceSheetState extends State<_AttendanceSheet> {
                         year: _year,
                         month: _month,
                         statusByDate: _statusByDate,
+                        calendarDates: _calendarDates,
+                        forfeitedHolidays: _forfeitedHolidays,
                         selectedDate: _selectedDate,
                         onDateSelected: (key) {
                           setState(

@@ -1,6 +1,6 @@
 {
   "name": "@ucs/extension",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "description": "UCS Extractor capture extension (MV3) for UCS CRM",
   "scripts": {

@@ -3,9 +3,7 @@ import fs from 'fs/promises';
 import { fileURLToPath } from 'url';
 import JSZip from 'jszip';
 import db from '../config/db.js';
-import { normalizePhone, DEFAULT_COUNTRY } from '../extractor/phone.js';
-import { buildRowHash } from '../extractor/hash.js';
-import { matchCategory } from '../extractor/taxonomy.js';
+import { ingestCaptureBatch, normaliseBatch, MAX_ROWS_PER_BATCH } from '../extractor/ingest.js';
 import { isAiConfigured, aiModelName } from '../extractor/gemini.js';
 import { kickExtractorAiWorkerNow } from '../extractor/aiWorker.js';
 import {
@@ -17,7 +15,6 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const MAX_TEXT = 1000;
-const MAX_ROWS_PER_BATCH = 200;
 const MAX_EXPORT_ROWS = 50000;
 const WORKSPACE = 'default';
 
@@ -165,13 +162,22 @@ function buildLeadWhere(query = {}) {
     clauses.push(`l.verification_status = $${params.length}`);
   }
 
-  const batchId = text(query.batchId, 120);
+  const batchId = text(query.batchId, 1000);
   if (batchId) {
-    params.push(batchId);
-    clauses.push(`EXISTS (
-      SELECT 1 FROM extractor_capture_batch_items bi
-       WHERE bi.row_hash = l.row_hash AND bi.batch_id = $${params.length}
-    )`);
+    // A capture run spans several batches (one or more per search), so the
+    // panel sends them comma separated and a lead matching any of them shows.
+    const batchIds = batchId
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean)
+      .slice(0, 50);
+    if (batchIds.length) {
+      params.push(batchIds);
+      clauses.push(`EXISTS (
+        SELECT 1 FROM extractor_capture_batch_items bi
+         WHERE bi.row_hash = l.row_hash AND bi.batch_id = ANY($${params.length}::text[])
+      )`);
+    }
   }
 
   const hasPhone = String(query.hasPhone ?? '').toLowerCase();
@@ -241,42 +247,26 @@ function buildLeadWhere(query = {}) {
 
 function validateBatch(body) {
   const errors = [];
-  const batchId = text(body?.batchId, 64);
-  const sessionId = text(body?.sessionId, 64);
-  const sourceUrl = text(body?.sourceUrl, 2000);
-  const sourceName = text(body?.sourceName, 200);
-  const capturedAt = text(body?.capturedAt, 40);
+  const batch = normaliseBatch(body || {});
 
-  if (!batchId) errors.push('batchId is required');
-  if (!sessionId) errors.push('sessionId is required');
-  if (!sourceUrl) errors.push('sourceUrl is required');
+  if (!batch.batchId) errors.push('batchId is required');
+  if (!batch.sessionId) errors.push('sessionId is required');
+  if (!batch.sourceUrl) errors.push('sourceUrl is required');
   else {
     try {
-      const parsed = new URL(sourceUrl);
+      const parsed = new URL(batch.sourceUrl);
       if (!/^https?:$/.test(parsed.protocol)) errors.push('sourceUrl must be http(s)');
     } catch {
       errors.push('sourceUrl is not a valid URL');
     }
   }
-  if (!sourceName) errors.push('sourceName is required');
-  if (!capturedAt || Number.isNaN(Date.parse(capturedAt))) errors.push('capturedAt must be an ISO timestamp');
+  if (!batch.sourceName) errors.push('sourceName is required');
+  if (!batch.capturedAt) errors.push('capturedAt must be an ISO timestamp');
 
-  const rows = Array.isArray(body?.rows) ? body.rows : [];
-  if (rows.length === 0) errors.push('rows must contain at least one row');
-  if (rows.length > MAX_ROWS_PER_BATCH) errors.push(`rows cannot exceed ${MAX_ROWS_PER_BATCH}`);
+  if (batch.rows.length === 0) errors.push('rows must contain at least one row');
+  if (batch.rows.length > MAX_ROWS_PER_BATCH) errors.push(`rows cannot exceed ${MAX_ROWS_PER_BATCH}`);
 
-  return {
-    errors,
-    batch: {
-      batchId,
-      sessionId,
-      sourceUrl,
-      sourceName,
-      capturedAt: capturedAt && !Number.isNaN(Date.parse(capturedAt)) ? new Date(capturedAt).toISOString() : null,
-      country: (text(body?.country, 2) || DEFAULT_COUNTRY).toUpperCase(),
-      rows,
-    },
-  };
+  return { errors, batch };
 }
 
 export const collectCaptures = async (req, res) => {
@@ -285,251 +275,7 @@ export const collectCaptures = async (req, res) => {
     return res.status(400).json({ message: 'The capture batch is not valid.', errors });
   }
 
-  const result = {
-    accepted: 0,
-    updated: 0,
-    duplicatesIgnored: 0,
-    rejected: 0,
-    rejections: [],
-    batchId: batch.batchId,
-  };
-
-  /** @type {Array<{lead: object, rowHash: string, rowIndex: number}>} */
-  const inputs = [];
-
-  batch.rows.forEach((rawRow, index) => {
-    if (!rawRow || typeof rawRow !== 'object') {
-      result.rejected += 1;
-      result.rejections.push({ row: index, reason: 'Row is not an object.' });
-      return;
-    }
-
-    const name = text(rawRow.name, 400);
-    if (!name) {
-      result.rejected += 1;
-      result.rejections.push({ row: index, reason: 'Missing business name.' });
-      return;
-    }
-
-    const phoneRaw = text(rawRow.phone, 60);
-    const city = text(rawRow.city, 200);
-    const state = text(rawRow.state, 200);
-
-    const phone = normalizePhone(phoneRaw, {
-      defaultCountry: batch.country,
-      addressHint: { state, city },
-    });
-
-    // This workspace runs on mobile numbers (WhatsApp outreach), so a listing
-    // without a mobile number is reported back instead of stored.
-    if (phone.lineType !== 'mobile') {
-      result.rejected += 1;
-      result.rejections.push({
-        row: index,
-        reason: !phoneRaw
-          ? 'No phone number on this listing.'
-          : phone.e164
-            ? `Not a mobile number (${phone.lineType}).`
-            : 'Phone number could not be read.',
-      });
-      return;
-    }
-
-    const verificationStatus = phone.formatValid ? 'format_valid' : 'needs_review';
-    const categoryLabel = text(rawRow.categoryLabel, 200);
-    const matched = matchCategory(categoryLabel);
-
-    const lead = {
-      workspaceId: WORKSPACE,
-      entityType: 'local_business',
-      displayName: name,
-      category: matched?.id ?? null,
-      categoryLabel,
-      address: text(rawRow.address, MAX_TEXT),
-      phoneE164: phone.e164,
-      phoneRaw,
-      phoneRegionState: phone.region.state,
-      phoneRegionCity: phone.region.city,
-      phoneRegionSource: phone.region.source,
-      phoneLineType: phone.lineType,
-      website: text(rawRow.website, 500),
-      email: text(rawRow.email, 320),
-      sourceNames: [batch.sourceName],
-      sourceUrl: batch.sourceUrl,
-      capturedAt: batch.capturedAt,
-      verificationStatus,
-      leadStatus: 'new',
-      lastFetchedAt: batch.capturedAt,
-    };
-
-    inputs.push({
-      lead,
-      rowHash: buildRowHash({
-        sourceUrl: batch.sourceUrl,
-        name,
-        e164: phone.e164,
-        website: lead.website,
-        address: lead.address,
-      }),
-      rowIndex: index,
-    });
-  });
-
-  const client = await db._pool.connect();
-  try {
-    await client.query('BEGIN');
-
-    await client.query(
-      `INSERT INTO extractor_capture_batches
-         (batch_id, session_id, workspace_id, source_name, source_url, captured_at, row_count, user_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (batch_id, workspace_id) DO UPDATE SET
-         source_name = EXCLUDED.source_name,
-         source_url = EXCLUDED.source_url,
-         captured_at = EXCLUDED.captured_at,
-         row_count = GREATEST(extractor_capture_batches.row_count, EXCLUDED.row_count)`,
-      [
-        batch.batchId,
-        batch.sessionId,
-        WORKSPACE,
-        batch.sourceName,
-        batch.sourceUrl,
-        batch.capturedAt,
-        batch.rows.length,
-        req.user?.id ? String(req.user.id) : null,
-      ],
-    );
-
-    // The previous batch for each row decides whether a repeat is a duplicate
-    // (same batch re-posted) or an update (a later batch re-captured the row).
-    // Reading it before the upsert is required: RETURNING already reflects the
-    // new `last_batch_id`, so comparing there would report every repeat as a
-    // duplicate.
-    const hashes = inputs.map((input) => input.rowHash);
-    const existingRows = hashes.length
-      ? await client.query(
-          `SELECT row_hash, last_batch_id
-             FROM extractor_leads
-            WHERE row_hash = ANY($1::text[])`,
-          [hashes],
-        )
-      : { rows: [] };
-    const previousBatch = new Map(
-      existingRows.rows.map((row) => [row.row_hash, row.last_batch_id]),
-    );
-
-    for (const input of inputs) {
-      const lead = input.lead;
-      const upsert = await client.query(
-        `INSERT INTO extractor_leads (
-           workspace_id, entity_type, display_name, category, category_label, address,
-           phone_e164, phone_raw, phone_region_state, phone_region_city,
-           phone_region_source, phone_line_type, website, email,
-           source_names, source_url, captured_at, verification_status,
-           lead_status, last_fetched_at, row_hash, first_batch_id, last_batch_id
-         ) VALUES (
-           $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,
-           $18,$19,$20,$21,$22,$23
-         )
-         ON CONFLICT (row_hash) DO UPDATE SET
-           display_name = EXCLUDED.display_name,
-           category = COALESCE(EXCLUDED.category, extractor_leads.category),
-           category_label = COALESCE(EXCLUDED.category_label, extractor_leads.category_label),
-           address = COALESCE(EXCLUDED.address, extractor_leads.address),
-           phone_e164 = COALESCE(EXCLUDED.phone_e164, extractor_leads.phone_e164),
-           phone_raw = COALESCE(EXCLUDED.phone_raw, extractor_leads.phone_raw),
-           phone_region_state = COALESCE(EXCLUDED.phone_region_state, extractor_leads.phone_region_state),
-           phone_region_city = COALESCE(EXCLUDED.phone_region_city, extractor_leads.phone_region_city),
-           phone_region_source = COALESCE(EXCLUDED.phone_region_source, extractor_leads.phone_region_source),
-           phone_line_type = COALESCE(EXCLUDED.phone_line_type, extractor_leads.phone_line_type),
-           website = COALESCE(EXCLUDED.website, extractor_leads.website),
-           email = COALESCE(EXCLUDED.email, extractor_leads.email),
-           source_names = (
-             SELECT array_agg(DISTINCT name)
-             FROM unnest(
-               COALESCE(extractor_leads.source_names, '{}') || COALESCE(EXCLUDED.source_names, '{}')
-             ) AS name
-           ),
-           source_url = EXCLUDED.source_url,
-           last_fetched_at = EXCLUDED.last_fetched_at,
-           last_batch_id = EXCLUDED.last_batch_id,
-           updated_at = NOW()
-         RETURNING (xmax = 0) AS inserted, last_batch_id`,
-        [
-          lead.workspaceId,
-          lead.entityType,
-          lead.displayName,
-          lead.category,
-          lead.categoryLabel,
-          lead.address,
-          lead.phoneE164,
-          lead.phoneRaw,
-          lead.phoneRegionState,
-          lead.phoneRegionCity,
-          lead.phoneRegionSource,
-          lead.phoneLineType,
-          lead.website,
-          lead.email,
-          lead.sourceNames,
-          lead.sourceUrl,
-          lead.capturedAt,
-          lead.verificationStatus,
-          lead.leadStatus,
-          lead.lastFetchedAt,
-          input.rowHash,
-          batch.batchId,
-          batch.batchId,
-        ],
-      );
-
-      const returned = upsert.rows[0];
-      if (!returned) continue;
-      if (returned.inserted) result.accepted += 1;
-      else if (previousBatch.get(input.rowHash) === batch.batchId) result.duplicatesIgnored += 1;
-      else result.updated += 1;
-    }
-
-    if (inputs.length) {
-      const values = [];
-      const placeholders = [];
-      let i = 1;
-      for (const input of inputs) {
-        placeholders.push(`($${i++}, $${i++}, $${i++}, $${i++})`);
-        values.push(batch.batchId, input.rowHash, WORKSPACE, input.rowIndex);
-      }
-      await client.query(
-        `INSERT INTO extractor_capture_batch_items (batch_id, row_hash, workspace_id, row_index)
-         VALUES ${placeholders.join(', ')}
-         ON CONFLICT (batch_id, row_hash) DO UPDATE SET row_index = EXCLUDED.row_index`,
-        values,
-      );
-    }
-
-    await client.query(
-      `UPDATE extractor_capture_batches
-          SET accepted = $1, updated = $2, duplicates = $3, rejected = $4
-        WHERE batch_id = $5 AND workspace_id = $6`,
-      [
-        result.accepted,
-        result.updated,
-        result.duplicatesIgnored,
-        result.rejected,
-        batch.batchId,
-        WORKSPACE,
-      ],
-    );
-
-    await client.query('COMMIT');
-  } catch (err) {
-    try { await client.query('ROLLBACK'); } catch { /* connection already dead */ }
-    throw err;
-  } finally {
-    client.release();
-  }
-
-  // Tagging runs in the background so a slow model never delays a capture.
-  if (result.accepted > 0 || result.updated > 0) kickExtractorAiWorkerNow();
-
+  const result = await ingestCaptureBatch({ batch, userId: req.user?.id ?? null });
   return res.json(result);
 };
 
@@ -1061,8 +807,13 @@ const EXTENSION_FILES = [
 async function findExtensionDir() {
   const candidates = [
     path.resolve(__dirname, '../../../extractor/extension/release'),
+    // The module was moved under `others/`; keep the old path first so a
+    // deployment that still keeps it at the repo root keeps working.
+    path.resolve(__dirname, '../../../others/extractor/extension/release'),
     path.resolve(__dirname, '../../../extractor/extension'),
+    path.resolve(__dirname, '../../../others/extractor/extension'),
     path.resolve(process.cwd(), 'extractor/extension/release'),
+    path.resolve(process.cwd(), 'others/extractor/extension/release'),
     path.resolve(process.cwd(), '../extractor/extension/release'),
   ];
   for (const dir of candidates) {
@@ -1089,10 +840,12 @@ Install
 
 Use
 ---
-1. Open the extension side panel.
-2. Paste one search per line (Google Maps or Bing), pick a region, press Start.
-3. Or open a page that lists businesses and press Start capture.
-4. Saved rows appear in CRM: Accounts > Extractor > Leads.
+1. Ask the CRM to capture: Accounts > Extractor > Capture, paste searches, press Start.
+   The extension polls every 30 seconds and runs it in the background. You can close
+   the CRM tab; keep Chrome open.
+2. Or open the extension side panel and press Start capture on a page that lists
+   businesses (manual mode).
+3. Saved rows appear in CRM: Accounts > Extractor > Leads.
 
 Settings
 --------
@@ -1103,6 +856,7 @@ If the token expires, download a fresh package from Accounts > Extractor.
 Troubleshooting
 ---------------
 - After installing or updating, reload the extension on chrome://extensions.
+- The CRM Capture tab shows "connected" only after a poll (up to 30 seconds).
 - Keep the captured tab open until the side panel reports the saved count.
 - If a capture fails, rows are held locally and retried.
 - Google Maps result cards do not show phone numbers; use the "read each result"

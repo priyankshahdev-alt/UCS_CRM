@@ -52,6 +52,8 @@ interface TabSession {
   lastError: string | null;
   flushing: boolean;
   batchCounter: number;
+  /** Batch ids successfully posted, newest last (used to link a run to leads). */
+  batchIds: string[];
 }
 
 interface PublicState {
@@ -82,6 +84,8 @@ interface CountSnapshot {
 interface StopOutcome extends PublicState {
   /** Rows still held locally because the API could not be reached. */
   pending: number;
+  /** Batch ids that this tab posted, for the CRM run's "View leads" link. */
+  batchIds: string[];
 }
 
 /** Thrown internally when the user stops a run or resumes from a new token. */
@@ -325,6 +329,7 @@ function broadcastAutoRun(): void {
     .catch(() => {
       // No side panel open. The state is persisted anyway.
     });
+  void syncServerRun(false);
 }
 
 async function postBatch(payload: {
@@ -446,6 +451,7 @@ async function flush(session: TabSession): Promise<void> {
     session.duplicates += result.duplicatesIgnored;
     session.rejected += result.rejected;
     session.lastError = null;
+    if (!session.batchIds.includes(payload.batchId)) session.batchIds.push(payload.batchId);
   } catch (error) {
     // Put the rows back so nothing is silently lost.
     session.buffer.unshift(...rows);
@@ -502,7 +508,8 @@ function ensureSession(tabId: number, url: string, sourceName: string): TabSessi
     withPhone: 0,
     lastError: null,
     flushing: false,
-    batchCounter: 0
+    batchCounter: 0,
+    batchIds: []
   };
   sessions.set(tabId, session);
   lastCounts.delete(tabId);
@@ -546,7 +553,7 @@ async function handleStart(tabId: number, auto = false): Promise<PublicState> {
 async function handleStop(tabId: number): Promise<StopOutcome> {
   const session = sessions.get(tabId);
   if (!session) {
-    return { ...publicState(tabId), pending: 0 };
+    return { ...publicState(tabId), pending: 0, batchIds: [] };
   }
 
   await flushAll(session);
@@ -579,7 +586,7 @@ async function handleStop(tabId: number): Promise<StopOutcome> {
     // Tab may have navigated away.
   });
   broadcast(tabId);
-  return { ...publicState(tabId), pending };
+  return { ...publicState(tabId), pending, batchIds: session.batchIds.slice() };
 }
 
 // ── Auto-run queue ───────────────────────────────────────────────────────
@@ -631,6 +638,9 @@ function normalizeJob(raw: unknown): AutoJob | null {
     rows: clampNumber(job['rows'], 0, 1_000_000, 0),
     phones: clampNumber(job['phones'], 0, 1_000_000, 0),
     duplicates: clampNumber(job['duplicates'], 0, 1_000_000, 0),
+    batchIds: Array.isArray(job['batchIds'])
+      ? (job['batchIds'] as unknown[]).filter((id): id is string => typeof id === 'string')
+      : [],
     error: typeof job['error'] === 'string' ? job['error'] : null,
     startedAt: typeof job['startedAt'] === 'string' ? job['startedAt'] : null,
     finishedAt: typeof job['finishedAt'] === 'string' ? job['finishedAt'] : null
@@ -666,7 +676,8 @@ function normalizeState(raw: unknown): AutoRunState | null {
       : typeof state['message'] === 'string'
         ? state['message']
         : null,
-    currentTabId: interrupted ? null : typeof state['currentTabId'] === 'number' ? state['currentTabId'] : null
+    currentTabId: interrupted ? null : typeof state['currentTabId'] === 'number' ? state['currentTabId'] : null,
+    serverRunId: typeof state['serverRunId'] === 'string' ? state['serverRunId'] : null
   };
 }
 
@@ -1282,6 +1293,7 @@ async function runAutoLoop(token: number): Promise<void> {
       job.rows = outcome.sent;
       job.phones = outcome.withPhone;
       job.duplicates = outcome.duplicates;
+      job.batchIds = outcome.batchIds.slice();
       totalPhones += outcome.withPhone;
 
       state.message = `Saved ${outcome.sent} row${outcome.sent === 1 ? '' : 's'} from ${job.label}${
@@ -1383,6 +1395,9 @@ async function startAutoRun(input: {
   site: string;
   region: string;
   settings: unknown;
+  /** Jobs handed down by the CRM; when present they are used verbatim. */
+  jobs?: Array<{ site?: unknown; label?: unknown; url?: unknown }>;
+  serverRunId?: string | null;
 }): Promise<{ ok: boolean; state?: AutoRunState; error?: string; errors?: string[] }> {
   await autoReady;
 
@@ -1393,28 +1408,62 @@ async function startAutoRun(input: {
     return { ok: false, error: 'Choose a source first.' };
   }
 
-  const parsed = parseJobLines(input.raw, input.site, input.region);
-  if (parsed.jobs.length === 0) {
+  let jobs: AutoJob[] = [];
+  let errors: string[] = [];
+
+  if (Array.isArray(input.jobs) && input.jobs.length > 0) {
+    for (const raw of input.jobs) {
+      const url = typeof raw?.url === 'string' ? raw.url : '';
+      const label = typeof raw?.label === 'string' ? raw.label : '';
+      const site = isAutoSite(raw?.site) ? raw.site : input.site;
+      if (!/^https?:\/\//i.test(url)) {
+        errors.push(`Skipped "${label.slice(0, 40)}": not an http(s) URL.`);
+        continue;
+      }
+      jobs.push({
+        id: crypto.randomUUID(),
+        site,
+        label: label.slice(0, 120),
+        url,
+        status: 'pending',
+        rows: 0,
+        phones: 0,
+        duplicates: 0,
+        batchIds: [],
+        error: null,
+        startedAt: null,
+        finishedAt: null
+      });
+    }
+    jobs = jobs.slice(0, AUTO_MAX_JOBS);
+  } else {
+    const parsed = parseJobLines(input.raw, input.site, input.region);
+    jobs = parsed.jobs;
+    errors = parsed.errors;
+  }
+
+  if (jobs.length === 0) {
     return {
       ok: false,
-      error: parsed.errors[0] ?? 'Add at least one search line.',
-      errors: parsed.errors
+      error: errors[0] ?? 'Add at least one search line.',
+      errors
     };
   }
 
   autoLoopToken += 1;
   autoState = {
     status: 'running',
-    jobs: parsed.jobs,
+    jobs,
     index: 0,
     settings: normalizeSettings(input.settings),
     startedAt: new Date().toISOString(),
     finishedAt: null,
     message:
-      parsed.errors.length > 0
-        ? `Queued ${parsed.jobs.length} page(s). It will run all of them unless you press Stop. ${parsed.errors.join(' ')}`
-        : `Queued ${parsed.jobs.length} page(s). It will run all of them unless you press Stop.`,
-    currentTabId: null
+      errors.length > 0
+        ? `Queued ${jobs.length} page(s). It will run all of them unless you press Stop. ${errors.join(' ')}`
+        : `Queued ${jobs.length} page(s). It will run all of them unless you press Stop.`,
+    currentTabId: null,
+    serverRunId: input.serverRunId ?? null
   };
 
   const token = autoLoopToken;
@@ -1433,7 +1482,7 @@ async function startAutoRun(input: {
     schedulePauseRetry();
   });
 
-  return { ok: true, state: autoState, errors: parsed.errors };
+  return { ok: true, state: autoState, errors };
 }
 
 async function stopAutoRun(reason: string): Promise<AutoRunState | null> {
@@ -1529,6 +1578,7 @@ async function clearAutoRun(): Promise<void> {
   stopKeepAlive();
 
   const tabId = autoState?.currentTabId ?? null;
+  if (serverRunId) await finishServerRun('stopped', 'Cleared in the extension.');
   autoState = null;
 
   if (tabId !== null) {
@@ -1542,6 +1592,268 @@ async function clearAutoRun(): Promise<void> {
 
 void autoReady;
 void settingsReady;
+
+// ── CRM-queued runs ───────────────────────────────────────────────────────
+//
+// The panel enqueues searches on the server. This worker polls for them, drives
+// the same auto-run engine, and reports per-job progress back, so the operator
+// never has to open the side panel. A manual side-panel run always wins: while
+// one is running the poll reports "busy" and no server run is claimed.
+
+const DEVICE_KEY = 'serverDeviceId';
+const SERVER_POLL_ALARM = 'ucsServerPoll';
+let deviceId = '';
+let serverRunId: string | null = null;
+let lastServerSyncAt = 0;
+let pollingServer = false;
+let syncingServer = false;
+const failedStarts = new Map<string, number>();
+
+async function loadDeviceId(): Promise<void> {
+  try {
+    const stored = await chrome.storage.local.get(DEVICE_KEY);
+    const storedId = typeof stored[DEVICE_KEY] === 'string' ? stored[DEVICE_KEY] : '';
+    if (storedId) {
+      deviceId = storedId;
+      return;
+    }
+  } catch {
+    // Fall through and generate a fresh id.
+  }
+  deviceId = crypto.randomUUID();
+  try {
+    await chrome.storage.local.set({ [DEVICE_KEY]: deviceId });
+  } catch {
+    // Best effort; polls still work with a per-session id.
+  }
+}
+
+const deviceReady = loadDeviceId().then(() => {
+  if (autoState?.serverRunId) serverRunId = autoState.serverRunId;
+});
+
+async function serverFetch(path: string, body?: unknown): Promise<unknown> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  const response = await fetch(`${apiBaseUrl}/api/accounts/extractor${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers,
+    signal: AbortSignal.timeout(20_000),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  });
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('CRM token missing or expired.');
+  }
+  if (!response.ok) {
+    const raw = await response.text().catch(() => '');
+    throw new Error(`CRM ${response.status}. ${raw.slice(0, 140)}`);
+  }
+  return response.json();
+}
+
+function jobSnapshot(): Array<Record<string, unknown>> {
+  if (!autoState) return [];
+  return autoState.jobs.map((job, position) => ({
+    position,
+    status: job.status,
+    rows: job.rows,
+    phones: job.phones,
+    duplicates: job.duplicates,
+    batchIds: job.batchIds ?? [],
+    error: job.error
+  }));
+}
+
+async function finishServerRun(
+  status: 'done' | 'stopped' | 'failed',
+  message?: string
+): Promise<void> {
+  const runId = serverRunId;
+  if (!runId) return;
+  serverRunId = null;
+  if (autoState) autoState.serverRunId = null;
+  await persistAutoRun();
+  try {
+    await serverFetch(`/runs/${runId}/finish`, {
+      deviceId,
+      status,
+      message: message || autoState?.message || ''
+    });
+  } catch {
+    // The server requeues a silent run after its heartbeat expires.
+  }
+}
+
+async function syncServerRun(force: boolean): Promise<void> {
+  if (!serverRunId || !autoState || syncingServer) return;
+
+  if (autoState.status === 'done' || autoState.status === 'stopped') {
+    await finishServerRun(autoState.status, autoState.message || undefined);
+    return;
+  }
+
+  const now = Date.now();
+  if (!force && now - lastServerSyncAt < 5000) return;
+  lastServerSyncAt = now;
+
+  syncingServer = true;
+  try {
+    const out = (await serverFetch(`/runs/${serverRunId}/progress`, {
+      deviceId,
+      status: autoState.status,
+      message: autoState.message,
+      jobs: jobSnapshot()
+    })) as { cancel?: boolean } | null;
+
+    if (out?.cancel) {
+      serverRunId = null;
+      if (autoState) autoState.serverRunId = null;
+      await persistAutoRun();
+      void stopAutoRun('Stopped from the CRM.');
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message.startsWith('CRM 409') || message.includes('CRM 404')) {
+      // Another browser owns this run now (or it was deleted). Stop locally
+      // instead of fighting over the same jobs.
+      serverRunId = null;
+      if (autoState) autoState.serverRunId = null;
+      await persistAutoRun();
+      void stopAutoRun('This run was taken over by another browser.');
+    }
+  } finally {
+    syncingServer = false;
+  }
+}
+
+async function releaseServerRun(runId: string, reason: string): Promise<void> {
+  if (serverRunId === runId) {
+    serverRunId = null;
+    if (autoState?.serverRunId === runId) autoState.serverRunId = null;
+    await persistAutoRun();
+  }
+  try {
+    await serverFetch(`/runs/${runId}/release`, { deviceId, message: reason });
+  } catch {
+    // The heartbeat expiry will requeue it anyway.
+  }
+}
+
+async function pollServerRun(): Promise<void> {
+  await Promise.all([settingsReady, autoReady, deviceReady]);
+  if (!authToken || pollingServer) return;
+
+  pollingServer = true;
+  try {
+    // Keep the claimed run's heartbeat fresh even while it is paused and no
+    // other broadcast is happening.
+    if (serverRunId && autoState) await syncServerRun(true);
+
+    // Any unfinished local run (running or paused) owns the worker; a server
+    // run waits instead of replacing it.
+    const busyLocal = Boolean(
+      autoState &&
+        !autoState.serverRunId &&
+        autoState.status !== 'done' &&
+        autoState.status !== 'stopped'
+    );
+    const out = (await serverFetch('/runs/poll', {
+      deviceId,
+      busy: busyLocal,
+      userAgent: navigator.userAgent
+    })) as {
+      run?: { id: string; raw?: string; site?: string; region?: string; settings?: unknown; cancel?: boolean } | null;
+      jobs?: Array<{ site?: string; label?: string; url?: string }>;
+      cancel?: boolean;
+    };
+
+    const run = out?.run;
+    if (!run) return;
+
+    if (run.cancel || out.cancel) {
+      if (serverRunId === run.id) {
+        await stopAutoRun('Stopped from the CRM.');
+      }
+      return;
+    }
+
+    if (!serverRunId) {
+      // A run that failed to start moments ago is not retried in a loop; the
+      // claim is released so another browser (or a fixed install) can take it.
+      const failedAt = failedStarts.get(run.id) || 0;
+      if (Date.now() - failedAt < 120_000) {
+        serverRunId = run.id;
+        await releaseServerRun(run.id, 'This browser could not start the run.');
+        return;
+      }
+
+      serverRunId = run.id;
+      const started = await startAutoRun({
+        raw: run.raw || '',
+        site: run.site || 'google_maps',
+        region: run.region || '',
+        settings: run.settings,
+        jobs: Array.isArray(out.jobs) ? out.jobs : undefined,
+        serverRunId: run.id
+      });
+      if (!started.ok) {
+        failedStarts.set(run.id, Date.now());
+        await releaseServerRun(run.id, started.error || 'The extension could not start this run.');
+      }
+      return;
+    }
+
+    if (run.id !== serverRunId) {
+      // The server lost our claim (Chrome slept past the heartbeat window) and
+      // handed us a different run. Finish what is running locally first.
+      if (autoState?.status === 'running') {
+        await releaseServerRun(run.id, 'This browser is still finishing another run.');
+        return;
+      }
+      await stopAutoRun('Replaced by a newer CRM run.');
+      serverRunId = null;
+      void pollServerRun();
+      return;
+    }
+
+    if (serverRunId === run.id && autoState?.status === 'paused') {
+      await resumeAutoRun();
+    }
+  } catch {
+    // Offline or the CRM is restarting; the alarm tries again.
+  } finally {
+    pollingServer = false;
+  }
+}
+
+function ensureServerPollAlarm(): void {
+  try {
+    chrome.alarms.create(SERVER_POLL_ALARM, { periodInMinutes: 0.5 });
+  } catch {
+    // Alarms are unavailable in some test harnesses; startup poll still runs.
+  }
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === SERVER_POLL_ALARM) void pollServerRun();
+});
+
+chrome.runtime.onStartup?.addListener(() => {
+  ensureServerPollAlarm();
+  void pollServerRun();
+});
+
+chrome.runtime.onInstalled?.addListener(() => {
+  ensureServerPollAlarm();
+  void pollServerRun();
+});
+
+void Promise.all([settingsReady, autoReady, deviceReady])
+  .then(() => {
+    ensureServerPollAlarm();
+    void pollServerRun();
+  })
+  .catch(() => {});
 
 chrome.runtime.onMessage.addListener(
   (message: unknown, sender, sendResponse: (response: unknown) => void) => {
@@ -1713,6 +2025,8 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (typed.type === 'UCS_AUTORUN_START') {
+      // A manual run is never linked to a server run; drop any stale link.
+      serverRunId = null;
       startAutoRun({
         raw: String(typed.raw ?? ''),
         site: String(typed.site ?? ''),

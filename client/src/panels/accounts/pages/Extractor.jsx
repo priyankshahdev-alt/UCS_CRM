@@ -4,6 +4,8 @@ import "react-datepicker/dist/react-datepicker.css";
 import { apiGet, apiGetBlob, apiPatch, apiPost, apiDelete } from "../api/auth";
 import { getToken } from "../../../api/auth";
 import { EXPORT_FORMATS } from "../data/extractorExport";
+import CaptureRuns from "./extractor/CaptureRuns";
+import Discover from "./extractor/Discover";
 
 const PAGE_SIZES = [25, 50, 100];
 
@@ -344,6 +346,16 @@ export default function Extractor() {
     setPage(1);
   };
 
+  /** Jump from a capture run to exactly the leads it saved. */
+  const openLeadsForBatches = (batchIds) => {
+    const value = (batchIds || []).filter(Boolean).slice(0, 50).join(",");
+    const next = { ...EMPTY_FILTERS, batchId: value };
+    setFilters(next);
+    setAppliedFilters(next);
+    setPage(1);
+    setTab("leads");
+  };
+
   const exportCsv = async (format, overrideFilters) => {
     const source = overrideFilters ?? appliedFilters;
     const scopeLabel = overrideFilters ? "all" : "filtered";
@@ -542,6 +554,8 @@ export default function Extractor() {
     { id: "overview", label: "Overview" },
     { id: "leads", label: "Leads" },
     { id: "batches", label: "Batches" },
+    { id: "capture", label: "Capture" },
+    { id: "discover", label: "Discover (OSM)" },
     { id: "settings", label: "AI & Settings" },
     { id: "extension", label: "Extension Setup" },
   ];
@@ -570,7 +584,9 @@ export default function Extractor() {
       <h2>Extractor</h2>
       <p style={{ color: "var(--ink-soft)", marginTop: 4 }}>
         Business leads captured by the UCS Extractor extension, normalised and stored in this CRM.
-        Only mobile numbers are stored; a landline is reported back as a rejection, never as a lead.
+        Start captures from the <b>Capture</b> tab without leaving the CRM, or pull free
+        OpenStreetMap results from <b>Discover</b>. Only mobile numbers are stored; a landline is
+        reported back as a rejection, never as a lead.
       </p>
 
       <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
@@ -1208,6 +1224,10 @@ export default function Extractor() {
         </div>
       )}
 
+      {tab === "capture" && <CaptureRuns onViewLeads={openLeadsForBatches} />}
+
+      {tab === "discover" && <Discover onSaved={() => { loadStats(); loadBatches(); }} />}
+
       {tab === "settings" && (
         <div style={{ marginTop: 8 }}>
           <div
@@ -1412,17 +1432,29 @@ export default function Extractor() {
             <li>Open <code>chrome://extensions</code> in Chrome.</li>
             <li>Enable "Developer mode" (top right).</li>
             <li>Click "Load unpacked" and select the unzipped folder.</li>
-            <li>Pin the extension, open its side panel, and start a capture.</li>
+            <li>Reload the CRM once so the <b>Capture</b> tab can see the extension. Queued runs then start on their own; the side panel is only needed for manual captures.</li>
           </ol>
 
           <div style={{ marginTop: 12, padding: 12, border: "1px solid #e5e7eb", borderRadius: 8, fontSize: 12.5, lineHeight: 1.7 }}>
             <strong>What the extension does</strong>
             <ul style={{ margin: "6px 0 0 18px", padding: 0 }}>
+              <li>Polls the CRM every 30 seconds and runs any capture queued from the <b>Capture</b> tab, in the background. You can close the CRM tab.</li>
               <li>Queues searches (Google Maps / Bing / a custom URL), one per line, up to 30 jobs.</li>
               <li>For Google Maps, opens each result to read the phone, website and address — result cards never show a phone.</li>
               <li>Only rows with a mobile number are saved. Landlines, toll-free and unreadable numbers are reported as rejections.</li>
               <li>Rows are held locally and retried if the backend cannot be reached.</li>
+              <li>If Chrome is closed, the run stays queued in the CRM and starts when the extension is seen again.</li>
             </ul>
+          </div>
+
+          <div style={{ marginTop: 12, padding: 12, background: "#f9fafb", borderRadius: 8, fontSize: 12.5, lineHeight: 1.7 }}>
+            <strong>Updating from 1.4</strong>
+            <div style={{ marginTop: 4 }}>
+              Download a fresh zip, replace the old folder, then press Reload on
+              <code> chrome://extensions</code>. The new version registers the background poll
+              (alarms permission); an old install keeps working from the side panel but will not
+              pick up CRM-queued runs.
+            </div>
           </div>
 
           <p style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 10 }}>

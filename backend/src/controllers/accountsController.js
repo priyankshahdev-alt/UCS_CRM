@@ -8,6 +8,7 @@ import { nameMatch } from '../services/autoMatchService.js';
 import { settleBankAuditEntry } from '../services/bankAuditSettleService.js';
 import { formatModeLabel } from '../services/modeLabels.js';
 import { normalizeAgentName, resolveAgentToWorker } from '../utils/workerNameMatch.js';
+import { istDateString, istParts } from '../utils/ist.js';
 import { receiptsForDonor } from '../services/receiptLookup.js';
 import { resolveOperatorNames, resolveOperatorName } from '../services/operatorNameService.js';
 import { cached } from '../utils/ttlCache.js';
@@ -7363,6 +7364,376 @@ export const getAgentTeamCollections = async (req, res) => {
       today: todayStr,
       grandTodayTotal,
       grandTodayCount,
+    });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+};
+
+// Resolves receipts' project_id (slug / NGO UUID / NGO name) to the report
+// slugs bsct/aflf/mann. /report-agent-team carries the same mapping inline;
+// this shared form is used by the newer report endpoints.
+const buildReportNgoResolver = async () => {
+  const { data: allNgos, error } = await db.from('ngos').select('id, name, code').eq('is_active', true);
+  if (error) throw error;
+  const slugOf = (n) => {
+    if (!n) return null;
+    const code = String(n.code || '').trim().toLowerCase();
+    if (code) return code;
+    return String(n.name || '').trim().toLowerCase();
+  };
+  const ngoList = [];
+  const ngoIds = [];
+  const seen = {};
+  const uuidToSlug = {};
+  for (const n of allNgos || []) {
+    const slug = slugOf(n);
+    if (n.id) uuidToSlug[String(n.id).toLowerCase()] = slug;
+    if (slug && !seen[slug] && ['bsct', 'aflf', 'mann'].includes(slug)) {
+      seen[slug] = true;
+      ngoList.push({ id: slug, name: n.name });
+      ngoIds.push(slug);
+    }
+  }
+  if (ngoIds.length === 0) {
+    for (const [slug, name] of [['bsct', 'BSCT'], ['aflf', 'AFLF'], ['mann', 'MANN']]) {
+      ngoList.push({ id: slug, name });
+      ngoIds.push(slug);
+    }
+  }
+  const slugSet = new Set(ngoIds);
+  const nameNormToSlug = {};
+  for (const n of allNgos || []) {
+    const slug = slugOf(n);
+    if (!slug || !slugSet.has(slug)) continue;
+    const nn = normKey(n.name);
+    if (nn) nameNormToSlug[nn] = slug;
+    if (nn.includes('sevak') || nn.includes('beingsevak')) nameNormToSlug['bsct'] = slug;
+    if (nn.includes('ashray')) nameNormToSlug['aflf'] = slug;
+    if (nn.includes('mann')) nameNormToSlug['mann'] = slug;
+  }
+  const resolveNgo = (pid) => {
+    if (!pid) return null;
+    const low = String(pid).toLowerCase().trim();
+    if (slugSet.has(low)) return low;
+    if (uuidToSlug[low] && slugSet.has(uuidToSlug[low])) return uuidToSlug[low];
+    const nn = normKey(pid);
+    return nameNormToSlug[nn] || null;
+  };
+  return { ngoList, ngoIds, resolveNgo };
+};
+
+// ─── Inactive → Active (FRO-wise) ────────────────────────────────────────────
+// Counts the donors each FRO brought back after a 12-month gap in the same NGO.
+// "Inactive" is the 12-month rule the FRO dashboard and Monthly Donors report
+// use; credit follows the receipt (agent_name / alias, or a verified
+// fro_donor_logs link), the same attribution /report-agent-team uses, so the
+// reactivation belongs to the person who actually collected it.
+const REACTIVATION_GAP_MONTHS = 12;
+
+// Calendar-month subtraction that keeps the date valid (31 Jan − 1 month is
+// 31 Dec, 31 Mar − 1 month is 28/29 Feb) instead of letting JS overflow into
+// the next month the way setUTCMonth(-1) does.
+const monthsAgoDay = (dayStr, months) => {
+  const [y, m, d] = String(dayStr).slice(0, 10).split('-').map(Number);
+  const targetIndex = (m - 1) - months;
+  const targetYear = y + Math.floor(targetIndex / 12);
+  const targetMonth = ((targetIndex % 12) + 12) % 12;
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const targetDay = Math.min(d, lastDay);
+  return `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`;
+};
+
+// GET /accounts/report-reactivations?month=YYYY-MM
+// Month-filtered card data: the selected month (month-to-date for the current
+// month) and its last Mon–Sat week, per FRO.
+export const getFroReactivations = async (req, res) => {
+  try {
+    const now = new Date();
+    const ist = istParts(now);
+    const today = istDateString(now);
+    const currentMonthKey = `${ist.year}-${String(ist.month).padStart(2, '0')}`;
+    const requestedMonth = String(req.query.month || '').trim();
+    const selectedMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth) ? requestedMonth : currentMonthKey;
+    const [selYear, selMonth] = selectedMonth.split('-').map(Number);
+    const isCurrentMonth = selectedMonth === currentMonthKey;
+    const lastDayNum = new Date(Date.UTC(selYear, selMonth, 0)).getUTCDate();
+    const monthFrom = `${selectedMonth}-01`;
+    // Current month is month-to-date; a past month is the whole month.
+    const monthTo = isCurrentMonth
+      ? today
+      : `${selectedMonth}-${String(lastDayNum).padStart(2, '0')}`;
+
+    let weekFrom;
+    let weekTo;
+    if (isCurrentMonth) {
+      const todayUtc = new Date(Date.UTC(ist.year, ist.month - 1, ist.day));
+      // Work week is Monday → Saturday; Sunday shows the completed week.
+      const mondayOffset = (todayUtc.getUTCDay() + 6) % 7;
+      const weekStartDate = new Date(todayUtc);
+      weekStartDate.setUTCDate(weekStartDate.getUTCDate() - mondayOffset);
+      weekFrom = weekStartDate.toISOString().slice(0, 10);
+      const saturdayDate = new Date(weekStartDate);
+      saturdayDate.setUTCDate(saturdayDate.getUTCDate() + 5);
+      const saturday = saturdayDate.toISOString().slice(0, 10);
+      weekTo = saturday < today ? saturday : today;
+    } else {
+      // The last Monday–Saturday week that ends inside the selected month,
+      // clipped at the 1st so it never reaches into the previous month.
+      const monthEndDate = new Date(Date.UTC(selYear, selMonth - 1, lastDayNum));
+      const backToSaturday = (monthEndDate.getUTCDay() + 1) % 7;
+      const saturdayDate = new Date(monthEndDate);
+      saturdayDate.setUTCDate(saturdayDate.getUTCDate() - backToSaturday);
+      const weekStartDate = new Date(saturdayDate);
+      weekStartDate.setUTCDate(weekStartDate.getUTCDate() - 5);
+      const rawWeekFrom = weekStartDate.toISOString().slice(0, 10);
+      weekFrom = rawWeekFrom < monthFrom ? monthFrom : rawWeekFrom;
+      weekTo = saturdayDate.toISOString().slice(0, 10);
+    }
+    const scanFrom = weekFrom < monthFrom ? weekFrom : monthFrom;
+    const scanTo = monthTo > weekTo ? monthTo : weekTo;
+
+    // The same FRO roster /report-agent-team credits.
+    const { data: froWorkers, error: fwErr } = await db
+      .from('workers')
+      .select('id, name, team')
+      .eq('department', 'FRO')
+      .eq('employment_status', 'active')
+      .eq('is_test', false);
+    if (fwErr) throw fwErr;
+    const roster = (froWorkers || []).filter((w) => w.id);
+    const rosterIds = new Set(roster.map((w) => String(w.id)));
+
+    // Receipts store the collector's name; an FRO may also be recorded under
+    // a curated alias. Category labels (PG / Library / Suspense) are money
+    // buckets, never people.
+    const { resolveNgo } = await buildReportNgoResolver();
+
+    const { rows: receiptRows } = await db._pool.query(
+      `SELECT r.id, r.donor_id, r.project_id, r.amount, r.receipt_date,
+              r.receipt_no, r.payment_id, r.agent_name, r.log_id,
+              CASE WHEN l.accounts_status = 'verified' THEN l.fro_worker_id END AS log_worker_id
+         FROM receipts r
+         LEFT JOIN fro_donor_logs l ON l.id = r.log_id
+        WHERE r.receipt_date >= $1 AND r.receipt_date <= $2
+          AND r.voided_at IS NULL
+          AND r.receipt_no IS NOT NULL
+          AND COALESCE(r.amount, 0) > 0
+          AND r.donor_id IS NOT NULL
+        ORDER BY r.receipt_date ASC, r.id ASC`,
+      [scanFrom, scanTo],
+    );
+
+    // One receipt identity counts once, even when re-imports or a donation log
+    // plus its verification copy produced duplicate rows.
+    const seenReceipts = new Set();
+    const receipts = [];
+    for (const r of receiptRows || []) {
+      const day = String(r.receipt_date || '').slice(0, 10);
+      const amount = Number(r.amount) || 0;
+      if (!day || amount <= 0) continue;
+      const key = `${r.receipt_no || ''}|${r.donor_id || ''}|${amount}|${day}|${r.payment_id || ''}`;
+      if (seenReceipts.has(key)) continue;
+      seenReceipts.add(key);
+      receipts.push(r);
+    }
+
+    // Same identity resolution the collection reports use: canonical name,
+    // curated alias, then a unique fuzzy match. Resolve once per distinct
+    // agent label in the scan, not once per receipt.
+    const creditByAgentName = new Map();
+    for (const r of receipts) {
+      const raw = String(r.agent_name || '').trim();
+      if (!raw || creditByAgentName.has(raw)) continue;
+      if (PLACEHOLDER_AGENT_SET.has(raw.toLowerCase())) {
+        creditByAgentName.set(raw, null);
+        continue;
+      }
+      creditByAgentName.set(raw, await resolveAgentToWorker(raw));
+    }
+
+    const creditedWorkers = (r) => {
+      const ids = new Set();
+      const workerId = creditByAgentName.get(String(r.agent_name || '').trim());
+      if (workerId != null && rosterIds.has(String(workerId))) ids.add(String(workerId));
+      if (r.log_worker_id != null && rosterIds.has(String(r.log_worker_id))) {
+        ids.add(String(r.log_worker_id));
+      }
+      return [...ids];
+    };
+
+    // For one window: group receipts by donor + NGO, keep the donor's earliest
+    // receipt (that is the reactivation), then compare it with the last receipt
+    // that came before the window.
+    const buildWindow = async (fromDay, toDay) => {
+      const pairs = new Map();
+      for (const r of receipts) {
+        const day = String(r.receipt_date).slice(0, 10);
+        if (day < fromDay || day > toDay) continue;
+        const donorId = Number(r.donor_id);
+        const ngo = resolveNgo(r.project_id);
+        if (!donorId || !ngo) continue;
+        const key = `${donorId}|${ngo}`;
+        const credit = creditedWorkers(r);
+        const prev = pairs.get(key);
+        if (!prev) {
+          pairs.set(key, {
+            donorId, ngo, firstDate: day, amount: Number(r.amount) || 0,
+            firstCredit: credit, allCredit: new Set(credit),
+          });
+        } else {
+          for (const id of credit) prev.allCredit.add(id);
+          if (day < prev.firstDate) {
+            prev.firstDate = day;
+            prev.amount = Number(r.amount) || 0;
+            prev.firstCredit = credit;
+          }
+        }
+      }
+      if (pairs.size === 0) return [];
+
+      const donorIds = [...new Set([...pairs.values()].map((p) => p.donorId))];
+      const { rows: priorRows } = await db._pool.query(
+        `SELECT donor_id, lower(btrim(project_id)) AS project, max(receipt_date) AS last_date
+           FROM receipts
+          WHERE donor_id = ANY($1::int[])
+            AND receipt_date < $2
+            AND voided_at IS NULL
+            AND receipt_no IS NOT NULL
+            AND COALESCE(amount, 0) > 0
+          GROUP BY donor_id, lower(btrim(project_id))`,
+        [donorIds, fromDay],
+      );
+      const lastPrior = new Map();
+      for (const r of priorRows || []) {
+        const ngo = resolveNgo(r.project);
+        if (!ngo) continue;
+        const key = `${Number(r.donor_id)}|${ngo}`;
+        const day = String(r.last_date).slice(0, 10);
+        if (!lastPrior.has(key) || day > lastPrior.get(key)) lastPrior.set(key, day);
+      }
+
+      const reactivated = [];
+      for (const p of pairs.values()) {
+        const prior = lastPrior.get(`${p.donorId}|${p.ngo}`);
+        if (!prior) continue; // first-ever donor, not a reactivation
+        if (prior > monthsAgoDay(p.firstDate, REACTIVATION_GAP_MONTHS)) continue;
+        const credited = p.firstCredit.length ? p.firstCredit : [...p.allCredit];
+        reactivated.push({ ...p, lastPrior: prior, credited });
+      }
+      return reactivated;
+    };
+
+    const [weekRows, monthRows] = await Promise.all([
+      buildWindow(weekFrom, weekTo),
+      buildWindow(monthFrom, monthTo),
+    ]);
+
+    // Donor names for the drill-down modal.
+    const allDonorIds = [...new Set([...weekRows, ...monthRows].map((d) => d.donorId))];
+    const profileById = new Map();
+    for (let i = 0; i < allDonorIds.length; i += 1000) {
+      const chunk = allDonorIds.slice(i, i + 1000);
+      if (chunk.length === 0) continue;
+      const { data: profiles } = await db
+        .from('donor_profiles')
+        .select('id, name, mobile_number')
+        .in('id', chunk);
+      for (const p of profiles || []) profileById.set(Number(p.id), p);
+    }
+
+    const donorPayload = (d) => {
+      const profile = profileById.get(d.donorId);
+      return {
+        donor_id: d.donorId,
+        name: (profile && profile.name) || `Donor #${d.donorId}`,
+        mobile: (profile && profile.mobile_number) || '',
+        ngo: d.ngo,
+        reactivated_on: d.firstDate,
+        last_donation: d.lastPrior,
+        amount: Math.round((Number(d.amount) || 0) * 100) / 100,
+      };
+    };
+
+    const agents = new Map();
+    for (const w of roster) {
+      agents.set(String(w.id), {
+        id: w.id,
+        name: (w.name || '').trim() || 'Unknown',
+        team: w.team || null,
+        weekByDonor: new Map(),
+        monthByDonor: new Map(),
+        weekNgos: new Map(),
+        monthNgos: new Map(),
+      });
+    }
+    const unattributed = {
+      id: null, name: 'No Agent / Unattributed', team: null,
+      weekByDonor: new Map(), monthByDonor: new Map(),
+      weekNgos: new Map(), monthNgos: new Map(),
+    };
+    const assign = (rows, byDonorField, byNgoField) => {
+      for (const d of rows) {
+        const targets = d.credited.length ? d.credited : [null];
+        for (const workerId of targets) {
+          const agent = workerId == null ? unattributed : agents.get(String(workerId));
+          if (!agent) continue;
+          const bucket = agent[byDonorField];
+          if (!bucket.has(d.donorId)) bucket.set(d.donorId, donorPayload(d));
+          if (!agent[byNgoField].has(d.ngo)) agent[byNgoField].set(d.ngo, new Set());
+          agent[byNgoField].get(d.ngo).add(d.donorId);
+        }
+      }
+    };
+    assign(weekRows, 'weekByDonor', 'weekNgos');
+    assign(monthRows, 'monthByDonor', 'monthNgos');
+
+    const sortDonors = (list) => list.sort((x, y) =>
+      String(y.reactivated_on).localeCompare(String(x.reactivated_on))
+      || String(x.name).localeCompare(String(y.name)));
+    const ngoCounts = (map) => {
+      const out = {};
+      for (const [ngo, set] of map) out[ngo] = set.size;
+      return out;
+    };
+    const toRow = (a) => ({
+      id: a.id,
+      name: a.name,
+      team: a.team,
+      week: a.weekByDonor.size,
+      month: a.monthByDonor.size,
+      week_ngos: ngoCounts(a.weekNgos),
+      month_ngos: ngoCounts(a.monthNgos),
+      week_donors: sortDonors([...a.weekByDonor.values()]),
+      month_donors: sortDonors([...a.monthByDonor.values()]),
+    });
+
+    const agentRows = [...agents.values()].map(toRow)
+      .sort((a, b) => b.month - a.month || b.week - a.week || String(a.name).localeCompare(String(b.name)));
+    if (unattributed.weekByDonor.size || unattributed.monthByDonor.size) {
+      agentRows.push(toRow(unattributed));
+    }
+
+    const uniqueDonors = (rows) => new Set(rows.map((d) => d.donorId)).size;
+    const ngoTotals = (rows) => {
+      const out = {};
+      for (const d of rows) out[d.ngo] = (out[d.ngo] || 0) + 1;
+      return out;
+    };
+    return res.json({
+      generated_at: now.toISOString(),
+      today,
+      week: { from: weekFrom, to: weekTo, is_current: isCurrentMonth },
+      month: { key: selectedMonth, from: monthFrom, to: monthTo, is_current: isCurrentMonth },
+      inactive_months: REACTIVATION_GAP_MONTHS,
+      agents: agentRows,
+      totals: {
+        week: uniqueDonors(weekRows),
+        month: uniqueDonors(monthRows),
+        agents: agentRows.filter((a) => a.id != null).length,
+        week_ngos: ngoTotals(weekRows),
+        month_ngos: ngoTotals(monthRows),
+      },
     });
   } catch (error) {
     return res.status(500).json({ message: error.message });

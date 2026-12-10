@@ -23,6 +23,8 @@ import {
   listDeviceTokens,
   clearAlertLogForReminder,
 } from '../models/reminderModel.js';
+import { parseDate } from '../utils/reminderDates.js';
+import { completeReminderRecord } from '../services/reminderCompletionService.js';
 
 export const CATEGORIES = [
   'PROPERTY_MAINTENANCE',
@@ -48,18 +50,6 @@ const alwaysText = [
 ];
 
 // ---- recurrence + status helpers (all computed, never hardcoded) ----------
-
-function todayISO() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function parseDate(v) {
-  if (!v) return null;
-  const s = String(v).slice(0, 10);
-  const d = new Date(`${s}T00:00:00`);
-  return isNaN(d.getTime()) ? null : d;
-}
 
 export function computeDueMeta(reminder, now = new Date()) {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -109,60 +99,6 @@ export function computeDueMeta(reminder, now = new Date()) {
     dueDate: due,
     renewalDate: renewal,
   };
-}
-
-export function nextDueDate(reminder, today = new Date()) {
-  const type = reminder.frequency_type;
-  if (!type || type === 'ONE_TIME') return null;
-  const interval = parseInt(reminder.frequency_interval, 10) || 1;
-  const day = parseInt(reminder.day_of_month, 10);
-  const month = parseInt(reminder.month_of_year, 10);
-
-  // Start from the current due date (or today) and advance until it's in the future.
-  const startDate = parseDate(reminder.due_date) || new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  let d = new Date(startDate.getTime());
-
-  const guard = (max = 2000) => {
-    let n = 0;
-    return {
-      ok() { return n++ < max; },
-    };
-  };
-
-  if (type === 'DAY') {
-    while (d <= today) d.setDate(d.getDate() + interval);
-    return toISO(d);
-  }
-  if (type === 'WEEK') {
-    const step = interval * 7;
-    while (d <= today) d.setDate(d.getDate() + step);
-    return toISO(d);
-  }
-  if (type === 'MONTH') {
-    const g = guard();
-    if (day) {
-      d = new Date(d.getFullYear(), d.getMonth(), day);
-      while (d <= today && g.ok()) d.setMonth(d.getMonth() + interval);
-    } else {
-      while (d <= today && g.ok()) d.setMonth(d.getMonth() + interval);
-    }
-    return toISO(d);
-  }
-  if (type === 'YEAR') {
-    const g = guard();
-    if (day && month) {
-      d = new Date(d.getFullYear(), month - 1, day);
-      while (d <= today && g.ok()) d.setFullYear(d.getFullYear() + interval);
-    } else {
-      while (d <= today && g.ok()) d.setFullYear(d.getFullYear() + interval);
-    }
-    return toISO(d);
-  }
-  return null;
-}
-
-function toISO(d) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 // Guard against accidental negative/zero day values from month math.
@@ -380,94 +316,26 @@ export const listAllReminderPayments = async (req, res) => {
 
 export const completeReminder = async (req, res) => {
   try {
-    const before = await getReminderById(req.params.id);
-    if (!before || before.is_deleted) return res.status(404).json({ message: 'Reminder not found' });
-
-    const now = new Date();
     const { amount, paid_at, transaction_id, paid_by } = req.body || {};
-    const updates = { completed_at: now.toISOString(), status: 'Completed' };
-    if (amount != null && amount !== '') updates.amount = Number(amount);
-    updates.paid_at = paid_at || now.toISOString();
-    if (transaction_id != null && String(transaction_id).trim()) {
-      updates.transaction_id = String(transaction_id).trim();
-    }
+    const changedBy = await validateUser(req, res);
     const payer = paid_by != null && String(paid_by).trim()
       ? String(paid_by).trim()
-      : await validateUser(req, res);
-    if (payer) updates.paid_by = payer;
+      : changedBy;
 
-    const settings = await getSettings();
-    const autoNext = settings ? settings.auto_create_next_recurring !== false : true;
+    const result = await completeReminderRecord(
+      req.params.id,
+      { amount, paid_at, transaction_id, paid_by: payer },
+      { changedBy },
+    );
 
-    let nextDue = null;
-    if (autoNext) {
-      nextDue = nextDueDate(before, now);
-      if (nextDue) {
-        updates.due_date = nextDue;
-        updates.completed_at = null;
-        updates.status = 'Upcoming';
-        // renewal_date = due_date - remind_days_before (alert/lead time)
-        const remindDays = parseInt(before.remind_days_before, 10);
-        updates.renewal_date = remindDays > 0
-          ? new Date(new Date(`${nextDue}T00:00:00`).getTime() - remindDays * 86400000)
-              .toISOString().slice(0, 10)
-          : null;
-        if (before.renewal_date) updates.renewal_date = updates.renewal_date || before.renewal_date;
-      }
-    }
-
-    const reminder = await updateReminder(req.params.id, updates);
-
-    // Record this payment as its own history row — the amount paid can differ
-    // every cycle, so it must outlive the mutable reminders.amount column.
-    try {
-      await createReminderPayment({
-        reminder_id: before.id,
-        amount: updates.amount != null ? Number(updates.amount) : null,
-        paid_at: updates.paid_at,
-        transaction_id: updates.transaction_id || null,
-        paid_by: updates.paid_by || null,
-      });
-    } catch (e) {
-      // non-fatal — the reminder update itself already succeeded
-      console.error('createReminderPayment error:', e.message);
-    }
-
-    const changedBy = await validateUser(req, res);
-    const changedCols = {
-      status: { old: before.status || 'Upcoming', new: updates.status },
-    };
-    if (updates.amount != null) {
-      changedCols.amount = { old: before.amount ?? null, new: updates.amount };
-    }
-    if (nextDue) changedCols.due_date = { old: before.due_date, new: nextDue };
-    if (updates.transaction_id) {
-      changedCols.transaction_id = { old: before.transaction_id || null, new: updates.transaction_id };
-    }
-    if (updates.paid_by) {
-      changedCols.paid_by = { old: before.paid_by || null, new: updates.paid_by };
-    }
-    try {
-      await createReminderHistory({
-        reminder_id: before.id,
-        changed_by: changedBy,
-        action: nextDue ? 'completed_and_advanced' : 'completed',
-        changed_cols: changedCols,
-        before_data: before,
-        after_data: { ...before, ...updates },
-      });
-    } catch (e) {
-      // non-fatal
-    }
-
-    const meta = computeDueMeta(reminder, now);
+    const meta = computeDueMeta(result.reminder, new Date());
     return res.json({
-      message: nextDue ? 'Reminder completed. Next due date calculated.' : 'Reminder completed',
-      reminder: { ...reminder, ...meta },
-      nextDue,
+      message: result.nextDue ? 'Reminder completed. Next due date calculated.' : 'Reminder completed',
+      reminder: { ...result.reminder, ...meta },
+      nextDue: result.nextDue,
     });
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    return res.status(error?.message === 'Reminder not found' ? 404 : 500).json({ message: error.message });
   }
 };
 

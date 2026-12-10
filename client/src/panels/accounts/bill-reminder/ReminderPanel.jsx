@@ -16,10 +16,12 @@ import {
 import AllReminders from './AllReminders'
 import RemSettings from './Settings'
 import DashboardPage from './Dashboard'
+import WhatsAppAlerts from './WhatsAppAlerts'
 import { ReminderFormModal, HistoryModal, DeleteConfirmModal, AlarmToast } from './modals'
 
 const DASH_PATH = `${REM_HOME}/dashboard`
 const SETTINGS_PATH = `${REM_HOME}/settings`
+const WHATSAPP_PATH = `${REM_HOME}/whatsapp`
 
 function SlideToConfirm({ onConfirm, label = 'Slide to confirm', height = 46 }) {
   const trackRef = useRef(null)
@@ -112,6 +114,9 @@ function Tabs({ counts = {} }) {
       </NavLink>
       <NavLink to={SETTINGS_PATH} className={({ isActive }) => `rem-tab ${isActive ? 'active' : ''}`}>
         <Icon name="settings" size={15} /> Reminder Settings
+      </NavLink>
+      <NavLink to={WHATSAPP_PATH} className={({ isActive }) => `rem-tab ${isActive ? 'active' : ''}`}>
+        <Icon name="bell" size={15} /> WhatsApp
       </NavLink>
     </nav>
   )
@@ -296,6 +301,7 @@ function PanelInner() {
           <Route index element={<AllReminders onAdd={openAdd} onEdit={openEdit} onDelete={setDeleteId} onHistory={openHistory} onComplete={handleComplete} onSnooze={handleSnooze} />} />
           <Route path="dashboard" element={<div style={{ padding: '0 0 24px' }}><DashboardPage /></div>} />
           <Route path="settings" element={<RemSettings />} />
+          <Route path="whatsapp" element={<WhatsAppAlerts />} />
           <Route path="*" element={<Navigate to={REM_HOME} replace />} />
         </Routes>
       </div>

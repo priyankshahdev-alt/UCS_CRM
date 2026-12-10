@@ -25,11 +25,16 @@ Backend counterpart:
 backend/src/extractor/                 phone engine, row hash, taxonomy, constants
 backend/src/extractor/gemini.js         Gemini prompt/parse for lead tagging
 backend/src/extractor/aiWorker.js       DB-backed tagging queue
+backend/src/extractor/ingest.js         shared lead upsert (extension + OSM)
+backend/src/extractor/jobUrls.js        server mirror of the auto-run parser
 backend/src/bootstrap/ensureExtractorSchema.js
 backend/src/controllers/extractorController.js
+backend/src/controllers/extractorRunsController.js
+backend/src/controllers/extractorDiscoverController.js
 backend/src/routes/extractorRoutes.js
 backend/src/migrations/196_extractor.sql
 backend/src/migrations/197_extractor_ai.sql
+backend/src/migrations/203_extractor_runs.sql
 backend/scripts/extractor-import.mjs
 ```
 
@@ -44,6 +49,10 @@ All objects live in the existing `ucs_crm` database and are prefixed
 | `extractor_capture_batches` | one row per capture run / auto-run batch |
 | `extractor_capture_batch_items` | exact `(batch_id, row_hash)` membership |
 | `extractor_ai_keywords` | the only vocabulary AI tags may use |
+| `extractor_capture_runs` | searches queued from the CRM, claimed by the extension |
+| `extractor_capture_run_jobs` | one row per search inside a run (status, rows, phones, batch ids) |
+| `extractor_extension_devices` | installed extension copies; `last_seen_at` powers "connected" |
+| `extractor_discover_cache` | cached geocodes / Overpass responses (24h) |
 
 The schema mirrors the standalone extractor column-for-column (plus
 `category_label`), so a later clone from Supabase needs no mapping.
@@ -59,6 +68,15 @@ role.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | `/captures/batch` | validate → normalise → reject non-mobile → upsert |
+| POST | `/runs` | queue searches from the panel (max 30 jobs) |
+| GET | `/runs`, `/runs/:id` | run list / one run with per-job progress |
+| POST | `/runs/:id/cancel` | stop a queued or running run |
+| POST | `/runs/poll` | extension: mark device alive, claim the oldest queued run |
+| POST | `/runs/:id/progress` | extension: per-job rows/phones/errors (doubles as heartbeat) |
+| POST | `/runs/:id/release` | extension: hand a claim back to the queue |
+| POST | `/runs/:id/finish` | extension: run finished / stopped / failed |
+| GET | `/discover` | free OpenStreetMap search (Overpass → Nominatim fallback) |
+| POST | `/discover/save` | save selected OSM rows through the normal ingest |
 | GET | `/leads` | filtered, paginated list |
 | GET | `/leads/stats` | overview counters |
 | PATCH | `/leads/:id` | lead status, owner, tags |
@@ -75,6 +93,45 @@ role.
 Only **mobile** numbers are stored. Landlines, toll-free and unreadable numbers
 are returned in `rejections` with a reason. `verification_status` is never
 "verified" — `format_valid` means well-formed for its country.
+
+## Capture runs (start from the CRM)
+
+The extension still does the scraping (real Chrome tab, logged-in session), but
+nobody has to open the side panel to start it:
+
+1. Panel → **Extractor → Capture**: paste searches (one per line), a region and
+   the settings, press **Start capture**.
+2. A run row is stored with one job per resolved search URL.
+3. The extension polls `/runs/poll` every 30s (chrome.alarms). It claims the
+   oldest queued run, drives the same auto-run engine, and posts per-job
+   progress. `/progress` also refreshes the heartbeat.
+4. If Chrome is closed, the run stays `queued`. A claim whose heartbeat is older
+   than 180s is re-queued automatically.
+5. **Cancel** sets `cancel_requested`; the extension sees it on its next poll or
+   progress call and stops at the next checkpoint. Already-captured pages stay
+   saved.
+
+`extractor_extension_devices.last_seen_at` powers the "extension connected"
+banner; it is updated on every poll even when nothing is running.
+
+## Free discovery (OpenStreetMap)
+
+**Extractor → Discover (OSM)** searches public OSM data. No key, no billing:
+
+- Nominatim turns the city into coordinates (cached 7 days, 1 request/second).
+- Overpass returns POIs around it. Keyword → tag map covers restaurants, hotels,
+  hospitals, clinics, dentists, schools, colleges, gyms, salons, temples,
+  factories, NGOs, banquet halls, supermarkets, malls, car dealers/repair shops.
+  Anything else falls back to a name search.
+- If Overpass mirrors are at capacity (frequent), the search degrades to
+  Nominatim's special-phrase search (max 50 rows) and the panel says so.
+- Saving goes through `ingestCaptureBatch`, so dedupe, mobile-only and AI
+  tagging behave exactly like a capture. Attribution: "© OpenStreetMap
+  contributors".
+
+`OVERPASS_URL` (comma separated) can point at a self-hosted instance. Expect low
+phone coverage (roughly 10–30% of OSM POIs carry a number), so this is a top-up
+next to the extension, not a replacement.
 
 ## AI tagging
 

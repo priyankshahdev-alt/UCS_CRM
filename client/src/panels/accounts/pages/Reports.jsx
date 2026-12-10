@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
 } from 'recharts';
+import * as XLSX from 'xlsx';
 import { apiGet, apiPut, apiPost, apiGetBlob } from '../api/auth';
 import useAccessCode from '../components/AccessGate';
 
@@ -28,6 +29,16 @@ const monthBounds = (ym) => {
 };
 const fiscalStartOf = (d = new Date()) => (d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1);
 const fiscalBounds = (startYear) => ({ from: `${startYear}-04-01`, to: `${startYear + 1}-03-31` });
+const dayLabel = (d) => {
+  if (!d) return '';
+  const [y, m, dd] = String(d).split('-').map(Number);
+  return new Date(y, m - 1, dd).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+};
+const fullDayLabel = (d) => {
+  if (!d) return '—';
+  const [y, m, dd] = String(d).split('-').map(Number);
+  return new Date(y, m - 1, dd).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+};
 
 const TEAM_STYLE = {
   UFS1: { bg: '#E7F3EC', fg: '#1f6f3f' },
@@ -104,6 +115,7 @@ const MonthlyTip = ({ active, payload, label }) => {
 
 const inputStyle = { fontSize: 13, padding: '8px 10px', borderRadius: 8, border: '1px solid var(--line)', fontWeight: 600, background: '#fff', color: 'var(--ink)' };
 const filterLabelStyle = { fontSize: 10.5, fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: '#6b7280', marginBottom: 4 };
+const rangeChipStyle = { fontSize: 11.5, fontWeight: 600, color: 'var(--ink-soft)', background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap' };
 
 const printStyle = `
   @media print {
@@ -146,6 +158,13 @@ export default function Reports() {
   const [filterFy, setFilterFy] = useState(() => fiscalStartOf());
   const [data, setData] = useState(null);
   const [atc, setAtc] = useState(null);
+  const [reactivations, setReactivations] = useState(null);
+  const [reactCollection, setReactCollection] = useState(null);
+  const [reactMonth, setReactMonth] = useState(() => monthKeyOf());
+  const [reactLoading, setReactLoading] = useState(true);
+  const [reactError, setReactError] = useState(null);
+  const [reactModal, setReactModal] = useState(null);
+  const reactReqRef = useRef(0);
   const [monthly, setMonthly] = useState(null);
   const [monthlyLoading, setMonthlyLoading] = useState(true);
   const [monthlyError, setMonthlyError] = useState(null);
@@ -243,6 +262,36 @@ export default function Reports() {
         ? `FY ${filterFy}-${String(filterFy + 1).slice(2)} · ${rangeLabel(reportFrom, reportTo)}`
         : rangeLabel(reportFrom, reportTo)));
 
+  // Card filter: the selected month drives the whole card. For the current
+  // month the week is the live Mon–Sat week to date; for a past month it is
+  // that month's last Mon–Sat week. Fetched on its own so it can never slow
+  // the money report.
+  const loadReactivations = useCallback(async () => {
+    const reqId = ++reactReqRef.current;
+    setReactLoading(true);
+    try {
+      const qs = new URLSearchParams({ month: reactMonth });
+      // The card's monthly collection comes from the same agent/team report
+      // the page already shows, so the two numbers cannot disagree.
+      const [reactRes, collRes] = await Promise.allSettled([
+        apiGet('/accounts/report-reactivations?' + qs.toString()),
+        apiGet('/accounts/report-agent-team?month=' + reactMonth),
+      ]);
+      if (reqId !== reactReqRef.current) return;
+      if (reactRes.status === 'fulfilled') {
+        setReactivations(reactRes.value);
+        setReactError(null);
+      } else {
+        setReactError(reactRes.reason?.message || 'Failed to load reactivations');
+      }
+      setReactCollection(collRes.status === 'fulfilled' ? collRes.value : null);
+    } catch (e) {
+      if (reqId === reactReqRef.current) setReactError(e.message || 'Failed to load reactivations');
+    } finally {
+      if (reqId === reactReqRef.current) setReactLoading(false);
+    }
+  }, [reactMonth]);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -250,14 +299,15 @@ export default function Reports() {
       const q = activePeriod === 'month'
         ? `month=${month}`
         : `from=${reportFrom}&to=${reportTo}`;
-      const res = await apiGet('/accounts/report-data?' + q);
-      setData(res);
-      try {
-        const atcRes = await apiGet('/accounts/report-agent-team?' + q);
-        setAtc(atcRes);
-      } catch (e) {
-        setAtc(null);
-      }
+      // The summary and agent/team tables are independent of each other, so
+      // fire both together instead of stacking their latencies.
+      const [mainRes, atcRes] = await Promise.allSettled([
+        apiGet('/accounts/report-data?' + q),
+        apiGet('/accounts/report-agent-team?' + q),
+      ]);
+      if (mainRes.status === 'rejected') throw mainRes.reason;
+      setData(mainRes.value);
+      setAtc(atcRes.status === 'fulfilled' ? atcRes.value : null);
     } catch (e) {
       setError(e.message || 'Failed to load report');
     } finally {
@@ -266,6 +316,7 @@ export default function Reports() {
   }, [activePeriod, month, reportFrom, reportTo]);
 
   useEffect(() => { load(); }, [activePeriod, month, reportFrom, reportTo]);
+  useEffect(() => { loadReactivations(); }, [loadReactivations]);
 
   // Monthly collection follows the same From-To window as the rest of the page.
   // A month selection is the month's bounds, a year is Jan-Dec, a financial year
@@ -482,6 +533,33 @@ export default function Reports() {
   const atcLabel = { bsct: 'BSCT', aflf: 'AFLF', mann: 'MANN' };
   const sumByNgo = (arr, n) => arr.reduce((s, a) => s + (a.byNgo?.[n] || 0), 0);
 
+  // Inactive → Active (FRO-wise) — month-filtered card.
+  const reactAgents = reactivations?.agents || [];
+  const reactTotals = reactivations?.totals || { week: 0, month: 0, agents: 0 };
+  const reactNgoSlugs = ['bsct', 'aflf', 'mann'];
+  const reactCollectionById = useMemo(() => {
+    const map = new Map();
+    let noAgent = 0;
+    for (const a of reactCollection?.agents || []) {
+      if (a.id != null) map.set(String(a.id), Number(a.total) || 0);
+      else if (!a.category && a.name === 'No Agent') noAgent = Number(a.total) || 0;
+    }
+    return { map, noAgent };
+  }, [reactCollection]);
+  const collectionFor = (a) => {
+    if (a.id == null) return reactCollectionById.noAgent;
+    return reactCollectionById.map.get(String(a.id)) || 0;
+  };
+  const reactTotalCollection = reactAgents.reduce((s, a) => s + collectionFor(a), 0);
+  const reactIsCurrentMonth = reactivations?.month?.is_current === true;
+  const reactMonthTitle = monthLabel(reactivations?.month?.key || reactMonth);
+  const reactWeekLabel = reactivations?.week
+    ? `Mon–Sat ${dayLabel(reactivations.week.from)} – ${dayLabel(reactivations.week.to)}`
+    : 'Mon–Sat';
+  const reactMonthLabel = reactivations?.month
+    ? `${dayLabel(reactivations.month.from)} – ${dayLabel(reactivations.month.to)}`
+    : '';
+
   // Monthly collection (months covered by the selected From-To period)
   const monthlyNgos = monthly?.ngos || [];
   const monthlyMonths = monthly?.months || [];
@@ -534,6 +612,19 @@ export default function Reports() {
         atcTeams.forEach(t => all.push([t.team, t.members, ...atcSlugs.map(s => t.byNgo?.[s] || 0), t.total, t.count]));
       }
     }
+    if (reactAgents.length > 0) {
+      all.push([], ['Inactive -> Active (FRO-wise)', 'Week', 'Month', ...reactNgoSlugs.map(n => `${atcLabel[n] || n.toUpperCase()} (Month)`), 'Monthly Collection']);
+      reactAgents.forEach(a => all.push([
+        a.name, a.week || 0, a.month || 0,
+        ...reactNgoSlugs.map(n => a.month_ngos?.[n] || 0),
+        reactCollection ? round2(collectionFor(a)) : '',
+      ]));
+      all.push([
+        'Total (unique donors)', reactTotals.week || 0, reactTotals.month || 0,
+        ...reactNgoSlugs.map(n => reactTotals.month_ngos?.[n] || 0),
+        reactCollection ? round2(reactTotalCollection) : '',
+      ]);
+    }
     const csv = '\uFEFF' + all.map(row => row.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -542,6 +633,59 @@ export default function Reports() {
     a.download = `accounts-report-${activePeriod === 'month' ? month : `${reportFrom}_${reportTo}`}.csv`;
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     URL.revokeObjectURL(url);
+  };
+
+  // Excel export for the Inactive → Active card: FRO summary plus a
+  // donor-level sheet, for the month currently selected in the card. It
+  // carries money (collection/amount), so it follows the same access-code gate
+  // as the CSV export.
+  const exportReactivationsExcel = async () => {
+    if (locked) {
+      const ok = await access.open();
+      if (!ok) return;
+      setLocked(false);
+    }
+    const wb = XLSX.utils.book_new();
+    const summary = [
+      ['Inactive -> Active (FRO-wise)'],
+      ['Month', reactMonthTitle],
+      ['Week range', reactWeekLabel],
+      ['Month range', reactMonthLabel],
+      ['Inactive rule', 'No donation in the same NGO for 12+ months'],
+      [],
+      ['#', 'FRO', 'Week', 'Month', ...reactNgoSlugs.map(n => `${atcLabel[n] || n.toUpperCase()} (Month)`), 'Monthly Collection'],
+    ];
+    reactAgents.forEach((a, i) => summary.push([
+      i + 1, a.name, a.week || 0, a.month || 0,
+      ...reactNgoSlugs.map(n => a.month_ngos?.[n] || 0),
+      reactCollection ? round2(collectionFor(a)) : '',
+    ]));
+    summary.push([
+      '', 'Total (unique donors)', reactTotals.week || 0, reactTotals.month || 0,
+      ...reactNgoSlugs.map(n => reactTotals.month_ngos?.[n] || 0),
+      reactCollection ? round2(reactTotalCollection) : '',
+    ]);
+    const ws = XLSX.utils.aoa_to_sheet(summary);
+    ws['!cols'] = [{ wch: 5 }, { wch: 30 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 18 }];
+    XLSX.utils.book_append_sheet(wb, ws, 'FRO Summary');
+
+    const detail = [['Window', 'FRO', 'Donor', 'Mobile', 'NGO', 'Last Donation', 'Reactivated On', 'Amount']];
+    reactAgents.forEach((a) => {
+      (a.week_donors || []).forEach((d) => detail.push([
+        'Week', a.name, d.name, d.mobile || '', String(d.ngo || '').toUpperCase(),
+        d.last_donation || '', d.reactivated_on || '', round2(d.amount || 0),
+      ]));
+      (a.month_donors || []).forEach((d) => detail.push([
+        'Month', a.name, d.name, d.mobile || '', String(d.ngo || '').toUpperCase(),
+        d.last_donation || '', d.reactivated_on || '', round2(d.amount || 0),
+      ]));
+    });
+    if (detail.length > 1) {
+      const ws2 = XLSX.utils.aoa_to_sheet(detail);
+      ws2['!cols'] = [{ wch: 9 }, { wch: 24 }, { wch: 26 }, { wch: 14 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 12 }];
+      XLSX.utils.book_append_sheet(wb, ws2, 'Donor Details');
+    }
+    XLSX.writeFile(wb, `inactive-to-active-${reactivations?.month?.key || reactMonth}.xlsx`);
   };
 
   // One-click station-wise workbook. Sends the same period that is on screen,
@@ -598,7 +742,7 @@ export default function Reports() {
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
             {downloading ? 'Preparing…' : 'Download Excel'}
           </button>
-          <button className="btn" onClick={() => load()} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button className="btn" onClick={() => { load(); loadReactivations(); }} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
             Refresh
           </button>
@@ -1173,6 +1317,116 @@ export default function Reports() {
             </div>
           )}
 
+          {/* Inactive → Active (FRO-wise) — live week and month counts. */}
+          <div className="card rp-card" style={{ marginBottom: 16 }}>
+            <div className="card-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 14, color: 'var(--ink)' }}>Inactive → Active (FRO-wise)</h3>
+                <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>
+                  Inactive = no donation in the same NGO for 12+ months · credit goes to the FRO who collected the receipt · NGO columns are month-wise
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <div className="no-print" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: '#6b7280' }}>Month</span>
+                  <input
+                    type="month"
+                    value={reactMonth}
+                    onChange={(e) => setReactMonth(e.target.value || monthKeyOf())}
+                    style={{ ...inputStyle, fontSize: 12, padding: '6px 8px' }}
+                    aria-label="Reactivation month"
+                  />
+                </div>
+                {reactIsCurrentMonth && (
+                  <span style={{ ...rangeChipStyle, color: '#1f6f3f', background: '#D9F2E3', borderColor: '#B9EFCE' }}>Live</span>
+                )}
+                <span style={rangeChipStyle}>Week range: {reactWeekLabel}</span>
+                <span style={rangeChipStyle}>Month range: {reactMonthLabel}</span>
+                <button
+                  className="btn btn-sm no-print"
+                  onClick={exportReactivationsExcel}
+                  disabled={reactLoading}
+                  title="Download this table as Excel"
+                  style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                  Export Excel
+                </button>
+              </div>
+            </div>
+
+            {reactLoading ? (
+              <TableSkeleton cols={8} rows={5} />
+            ) : reactError ? (
+              <div className="empty" style={{ padding: 28, textAlign: 'center', color: '#B3392B', fontSize: 13 }}>{reactError}</div>
+            ) : (
+              <div className="table-wrap" style={{ overflowX: 'auto' }}>
+                <table style={{ borderCollapse: 'collapse', fontSize: 13, minWidth: 840, width: '100%' }}>
+                  <thead>
+                    <tr style={{ textAlign: 'left', fontSize: 11, letterSpacing: '.04em', textTransform: 'uppercase', color: '#6b7280', background: '#f9fafb' }}>
+                      <th style={{ padding: '9px 12px' }}>#</th>
+                      <th style={{ padding: '9px 12px' }}>FRO</th>
+                      <th style={{ padding: '9px 12px' }}>Week</th>
+                      <th style={{ padding: '9px 12px' }}>Month</th>
+                      {reactNgoSlugs.map(n => (
+                        <th key={n} style={{ padding: '9px 12px' }} title="Month-wise NGO count">
+                          {atcLabel[n] || n.toUpperCase()}
+                        </th>
+                      ))}
+                      <th style={{ padding: '9px 12px', textAlign: 'right' }}>Monthly Collection</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reactAgents.map((a, i) => {
+                      const countCell = (value, win) => (
+                        value > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setReactModal({ agent: a, window: win })}
+                            title="View reactivated donors"
+                            style={{ background: 'none', border: 0, padding: 0, font: 'inherit', fontWeight: 700, color: '#1f6f3f', cursor: 'pointer', textDecoration: 'underline' }}
+                          >{value}</button>
+                        ) : <span style={{ color: '#9ca3af' }}>0</span>
+                      );
+                      return (
+                        <tr key={a.id || a.name} style={{ borderTop: '1px solid var(--line)', background: a.id == null ? '#F9FAFB' : 'transparent' }}>
+                          <td style={{ padding: '9px 12px', color: '#6b7280' }}>{i + 1}</td>
+                          <td style={{ padding: '9px 12px', fontWeight: 600 }}>
+                            {a.name}
+                            {a.id == null && <span style={{ color: '#9ca3af', fontWeight: 400 }}> · unattributed</span>}
+                          </td>
+                          <td style={{ padding: '9px 12px' }}>{countCell(a.week || 0, 'week')}</td>
+                          <td style={{ padding: '9px 12px' }}>{countCell(a.month || 0, 'month')}</td>
+                          {reactNgoSlugs.map(n => (
+                            <td key={n} style={{ padding: '9px 12px' }}>{a.month_ngos?.[n] || 0}</td>
+                          ))}
+                          <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 600 }}>{reactCollection ? mask(currency(collectionFor(a))) : '—'}</td>
+                        </tr>
+                      );
+                    })}
+                    {reactAgents.length === 0 && (
+                      <tr>
+                        <td colSpan={8} style={{ padding: 28, textAlign: 'center', color: 'var(--ink-soft)', fontSize: 13 }}>No reactivations in this week or month yet.</td>
+                      </tr>
+                    )}
+                    {reactAgents.length > 0 && (
+                      <tr style={{ borderTop: '2px solid var(--sage)', background: '#F6F8F7' }}>
+                        <td style={{ padding: '9px 12px', fontWeight: 700 }}>Total</td>
+                        <td style={{ padding: '9px 12px', fontWeight: 700 }}>{reactTotals.agents} FROs</td>
+                        <td style={{ padding: '9px 12px', fontWeight: 700 }}>{reactTotals.week}</td>
+                        <td style={{ padding: '9px 12px', fontWeight: 700 }}>{reactTotals.month}</td>
+                        {reactNgoSlugs.map(n => (
+                          <td key={n} style={{ padding: '9px 12px', fontWeight: 700 }}>{reactTotals.month_ngos?.[n] || 0}</td>
+                        ))}
+                        <td style={{ padding: '9px 12px', fontWeight: 700, textAlign: 'right' }}>{reactCollection ? mask(currency(reactTotalCollection)) : '—'}</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
           {/* Monthly collection — one column per month covered by the period
               filter at the top of the page (Jan-Dec for a year, Apr-Mar for a
               financial year, or the months inside a custom From-To range). */}
@@ -1364,6 +1618,59 @@ export default function Reports() {
             </button>
           </div>
         </>
+      )}
+
+      {reactModal && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          onClick={() => setReactModal(null)}
+        >
+          <div
+            className="card"
+            style={{ width: 'min(860px, 100%)', maxHeight: '90vh', overflow: 'auto', padding: 0 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="card-head" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 15 }}>
+                  {reactModal.agent.name} — {reactModal.window === 'week' ? 'Week' : 'Month'} · {reactMonthTitle}
+                </h3>
+                <span style={{ fontSize: 12, color: 'var(--ink-soft)' }}>
+                  {reactModal.window === 'week'
+                    ? `${reactWeekLabel} · ${reactModal.agent.week || 0} donors`
+                    : `${reactMonthLabel} · ${reactModal.agent.month || 0} donors`}
+                </span>
+              </div>
+              <button className="btn btn-sm" onClick={() => setReactModal(null)} style={{ marginLeft: 'auto' }}>Close</button>
+            </div>
+            <div className="table-wrap">
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead>
+                  <tr style={{ textAlign: 'left', fontSize: 11, letterSpacing: '.04em', textTransform: 'uppercase', color: '#6b7280', background: '#f9fafb' }}>
+                    <th style={{ padding: '8px 14px' }}>Donor</th>
+                    <th style={{ padding: '8px 14px' }}>Mobile</th>
+                    <th style={{ padding: '8px 14px' }}>NGO</th>
+                    <th style={{ padding: '8px 14px' }}>Last Donation</th>
+                    <th style={{ padding: '8px 14px' }}>Reactivated On</th>
+                    <th style={{ padding: '8px 14px' }}>Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(reactModal.window === 'week' ? reactModal.agent.week_donors : reactModal.agent.month_donors || []).map((d) => (
+                    <tr key={d.donor_id} style={{ borderTop: '1px solid var(--line)' }}>
+                      <td style={{ padding: '8px 14px', fontWeight: 600 }}>{d.name}</td>
+                      <td style={{ padding: '8px 14px' }}>{d.mobile || '—'}</td>
+                      <td style={{ padding: '8px 14px' }}>{atcLabel[d.ngo] || String(d.ngo || '').toUpperCase()}</td>
+                      <td style={{ padding: '8px 14px' }}>{fullDayLabel(d.last_donation)}</td>
+                      <td style={{ padding: '8px 14px' }}>{fullDayLabel(d.reactivated_on)}</td>
+                      <td style={{ padding: '8px 14px', fontWeight: 600 }}>{mask(currency(d.amount || 0))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       )}
 
       {access.modal}

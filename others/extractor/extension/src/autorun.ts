@@ -21,6 +21,8 @@ export interface AutoJob {
   /** Rows from this page that carried a phone number when captured. */
   phones: number;
   duplicates: number;
+  /** Batch ids this job posted, so the CRM can link straight to its leads. */
+  batchIds?: string[];
   error: string | null;
   startedAt: string | null;
   finishedAt: string | null;
@@ -57,6 +59,8 @@ export interface AutoRunState {
   finishedAt: string | null;
   message: string | null;
   currentTabId: number | null;
+  /** Set when the run was queued from the CRM instead of the side panel. */
+  serverRunId?: string | null;
 }
 
 export const AUTO_MAX_JOBS = 30;
@@ -252,6 +256,7 @@ function makeJob(site: AutoSite, label: string, url: string): AutoJob {
     rows: 0,
     phones: 0,
     duplicates: 0,
+    batchIds: [],
     error: null,
     startedAt: null,
     finishedAt: null

@@ -108,3 +108,66 @@ export async function saveSettings(payload) {
 export async function importReminders(rows) {
   return request('POST', 'reminders/import', { rows })
 }
+
+// ---- Bill Reminder → WhatsApp (OpenWA / Baileys) -------------------------
+
+export async function fetchWhatsAppSettings() {
+  return request('GET', 'reminders/whatsapp')
+}
+
+export async function saveWhatsAppSettings(payload) {
+  return request('POST', 'reminders/whatsapp/settings', payload)
+}
+
+export async function addWhatsAppRecipient(payload) {
+  return request('POST', 'reminders/whatsapp/recipients', payload)
+}
+
+export async function updateWhatsAppRecipient(id, payload) {
+  return request('PATCH', `reminders/whatsapp/recipients/${id}`, payload)
+}
+
+export async function deleteWhatsAppRecipient(id) {
+  return request('DELETE', `reminders/whatsapp/recipients/${id}`)
+}
+
+export async function sendWhatsAppTest(payload = {}) {
+  return request('POST', 'reminders/whatsapp/test', payload)
+}
+
+export async function sendPendingWhatsApp(payload = {}) {
+  return request('POST', 'reminders/whatsapp/send-pending', payload)
+}
+
+export async function fetchWhatsAppDeliveries() {
+  return request('GET', 'reminders/whatsapp/deliveries')
+}
+
+export async function fetchWhatsAppReplies() {
+  return request('GET', 'reminders/whatsapp/replies')
+}
+
+// OpenWA session/pairing proxy (backend injects the gateway API key).
+export async function listOpenwaSessions() {
+  return request('GET', 'openwa/sessions')
+}
+
+export async function connectOpenwaSession(name) {
+  return request('POST', 'openwa/connect', { name })
+}
+
+export async function startOpenwaSession(id) {
+  return request('POST', `openwa/sessions/${encodeURIComponent(id)}/start`)
+}
+
+export async function getOpenwaSession(id) {
+  return request('GET', `openwa/sessions/${encodeURIComponent(id)}`)
+}
+
+export async function getOpenwaQr(id) {
+  return request('GET', `openwa/sessions/${encodeURIComponent(id)}/qr`)
+}
+
+export async function disconnectOpenwaSession(id) {
+  return request('POST', `openwa/sessions/${encodeURIComponent(id)}/disconnect`)
+}

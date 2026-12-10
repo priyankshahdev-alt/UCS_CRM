@@ -17,6 +17,13 @@ import {
   markAlertSent,
   createNotification,
 } from '../models/reminderModel.js';
+import {
+  getReminderWhatsAppConfig,
+  listEnabledRecipients,
+  notifyReminderAlert,
+  sweepReminderWhatsApp,
+} from './reminderWhatsAppService.js';
+import { processReminderWhatsAppReplies } from './reminderWhatsAppReplyService.js';
 
 const cronJobs = [];
 let running = false;
@@ -116,6 +123,17 @@ export async function runReminderAlertCycle() {
     const todayKey = dateKey();
     const today = new Date();
 
+    // Load the WhatsApp alert config once per cycle. A missing/disabled config
+    // simply skips the channel; the FCM/in-app path above is unaffected.
+    let whatsappContext = null;
+    const getWhatsAppContext = async () => {
+      if (whatsappContext) return whatsappContext;
+      const config = await getReminderWhatsAppConfig().catch(() => null);
+      const recipients = config?.enabled ? await listEnabledRecipients().catch(() => []) : [];
+      whatsappContext = { config, recipients, sentDate: todayKey };
+      return whatsappContext;
+    };
+
     for (const r of reminders) {
       const alertType = computeAlert(r, threshold, today);
       if (!alertType) continue;
@@ -143,7 +161,23 @@ export async function runReminderAlertCycle() {
       }
 
       await pushToDevices(title, body, alertType, r.id);
+
+      // Bill Reminder → WhatsApp (OpenWA/Baileys). Best-effort: a WhatsApp
+      // outage must not stop the remaining reminders or the FCM path.
+      try {
+        const context = await getWhatsAppContext();
+        if (context.config?.enabled && !context.config?.paused && context.recipients.length) {
+          await notifyReminderAlert(r, alertType, context);
+        }
+      } catch (error) {
+        console.error('Reminder WhatsApp alert error:', error?.message || error);
+      }
     }
+
+    // Retry any WhatsApp delivery that failed earlier today.
+    await sweepReminderWhatsApp().catch((error) => {
+      console.error('Reminder WhatsApp sweep error:', error?.message || error);
+    });
   } catch (error) {
     console.error('Reminder alert cycle error:', error.message);
   } finally {
@@ -153,7 +187,15 @@ export async function runReminderAlertCycle() {
 
 export function startReminderNotificationScheduler() {
   cronJobs.push(cron.schedule('*/5 * * * *', () => runReminderAlertCycle()));
+  // Inbound "paid" replies are cheap to poll and users expect a quick
+  // confirmation, so they are checked more often than the reminder cycle.
+  cronJobs.push(cron.schedule('*/2 * * * *', () => {
+    processReminderWhatsAppReplies().catch((error) => {
+      console.error('Reminder WhatsApp reply poll error:', error?.message || error);
+    });
+  }));
   runReminderAlertCycle().catch(() => {});
+  processReminderWhatsAppReplies().catch(() => {});
 }
 
 export function stopReminderNotificationScheduler() {

@@ -18,12 +18,57 @@ import {
   status,
   updateLead,
 } from '../controllers/extractorController.js';
+import {
+  cancelRun,
+  createRun,
+  deleteRun,
+  finishRun,
+  getRun,
+  heartbeatRun,
+  listRuns,
+  pollRun,
+  releaseRun,
+  updateProgress,
+} from '../controllers/extractorRunsController.js';
+import {
+  discover,
+  saveDiscovered,
+} from '../controllers/extractorDiscoverController.js';
 
 const router = Router();
 const guard = authenticateRole('accounts', 'super_admin');
 
+/**
+ * Express 4 does not catch rejected async handlers: one DB or OSM failure
+ * would take the whole API down. New extractor endpoints are wrapped so a
+ * failure becomes a JSON 500 instead.
+ */
+const safe = (fn) => (req, res, next) =>
+  Promise.resolve(fn(req, res, next)).catch((err) => {
+    console.error('extractor api:', err?.message || err);
+    if (!res.headersSent) res.status(500).json({ message: err?.message || 'Internal error' });
+  });
+
 // Capture ingest (called by the Chrome extension with the user's CRM token).
-router.post('/captures/batch', guard, collectCaptures);
+router.post('/captures/batch', guard, safe(collectCaptures));
+
+// Capture runs: queued from the panel, claimed and driven by the extension.
+// `/runs/poll` must come before `/runs/:id` so Express does not treat "poll"
+// as an id.
+router.post('/runs/poll', guard, safe(pollRun));
+router.post('/runs/:id/heartbeat', guard, safe(heartbeatRun));
+router.post('/runs/:id/progress', guard, safe(updateProgress));
+router.post('/runs/:id/release', guard, safe(releaseRun));
+router.post('/runs/:id/finish', guard, safe(finishRun));
+router.get('/runs', guard, safe(listRuns));
+router.post('/runs', guard, safe(createRun));
+router.get('/runs/:id', guard, safe(getRun));
+router.post('/runs/:id/cancel', guard, safe(cancelRun));
+router.delete('/runs/:id', guard, safe(deleteRun));
+
+// Free OpenStreetMap discovery (no key, no billing).
+router.get('/discover', guard, safe(discover));
+router.post('/discover/save', guard, safe(saveDiscovered));
 
 // Reads for the Accounts panel.
 router.get('/leads', guard, listLeads);

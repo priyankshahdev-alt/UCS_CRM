@@ -123,6 +123,7 @@
       rows: 0,
       phones: 0,
       duplicates: 0,
+      batchIds: [],
       error: null,
       startedAt: null,
       finishedAt: null
@@ -307,6 +308,7 @@
   function broadcastAutoRun() {
     void chrome.runtime.sendMessage({ type: "UCS_AUTORUN_STATE", state: autoState }).catch(() => {
     });
+    void syncServerRun(false);
   }
   async function postBatch(payload) {
     const headers = { "Content-Type": "application/json" };
@@ -398,6 +400,7 @@
       session.duplicates += result.duplicatesIgnored;
       session.rejected += result.rejected;
       session.lastError = null;
+      if (!session.batchIds.includes(payload.batchId)) session.batchIds.push(payload.batchId);
     } catch (error) {
       session.buffer.unshift(...rows);
       if (session.buffer.length > MAX_BUFFER) {
@@ -443,7 +446,8 @@
       withPhone: 0,
       lastError: null,
       flushing: false,
-      batchCounter: 0
+      batchCounter: 0,
+      batchIds: []
     };
     sessions.set(tabId, session);
     lastCounts.delete(tabId);
@@ -480,7 +484,7 @@
   async function handleStop(tabId) {
     const session = sessions.get(tabId);
     if (!session) {
-      return { ...publicState(tabId), pending: 0 };
+      return { ...publicState(tabId), pending: 0, batchIds: [] };
     }
     await flushAll(session);
     const pending = session.buffer.length;
@@ -506,7 +510,7 @@
     void chrome.tabs.sendMessage(tabId, { type: "UCS_STOP" }).catch(() => {
     });
     broadcast(tabId);
-    return { ...publicState(tabId), pending };
+    return { ...publicState(tabId), pending, batchIds: session.batchIds.slice() };
   }
   function cancelled(token) {
     return token !== autoLoopToken;
@@ -548,6 +552,7 @@
       rows: clampNumber(job["rows"], 0, 1e6, 0),
       phones: clampNumber(job["phones"], 0, 1e6, 0),
       duplicates: clampNumber(job["duplicates"], 0, 1e6, 0),
+      batchIds: Array.isArray(job["batchIds"]) ? job["batchIds"].filter((id) => typeof id === "string") : [],
       error: typeof job["error"] === "string" ? job["error"] : null,
       startedAt: typeof job["startedAt"] === "string" ? job["startedAt"] : null,
       finishedAt: typeof job["finishedAt"] === "string" ? job["finishedAt"] : null
@@ -571,7 +576,8 @@
       startedAt: typeof state["startedAt"] === "string" ? state["startedAt"] : null,
       finishedAt: interrupted ? null : typeof state["finishedAt"] === "string" ? state["finishedAt"] : null,
       message: interrupted ? "Chrome stopped the background worker while this run was in progress. Press Resume to continue from the first unfinished page." : typeof state["message"] === "string" ? state["message"] : null,
-      currentTabId: interrupted ? null : typeof state["currentTabId"] === "number" ? state["currentTabId"] : null
+      currentTabId: interrupted ? null : typeof state["currentTabId"] === "number" ? state["currentTabId"] : null,
+      serverRunId: typeof state["serverRunId"] === "string" ? state["serverRunId"] : null
     };
   }
   async function persistAutoRun() {
@@ -1004,6 +1010,7 @@
         job.rows = outcome.sent;
         job.phones = outcome.withPhone;
         job.duplicates = outcome.duplicates;
+        job.batchIds = outcome.batchIds.slice();
         totalPhones += outcome.withPhone;
         state.message = `Saved ${outcome.sent} row${outcome.sent === 1 ? "" : "s"} from ${job.label}${outcome.pending > 0 ? `, ${outcome.pending} held for retry` : ""}.`;
         broadcastAutoRun();
@@ -1085,24 +1092,56 @@
     if (!isAutoSite(input.site)) {
       return { ok: false, error: "Choose a source first." };
     }
-    const parsed = parseJobLines(input.raw, input.site, input.region);
-    if (parsed.jobs.length === 0) {
+    let jobs = [];
+    let errors = [];
+    if (Array.isArray(input.jobs) && input.jobs.length > 0) {
+      for (const raw of input.jobs) {
+        const url = typeof raw?.url === "string" ? raw.url : "";
+        const label = typeof raw?.label === "string" ? raw.label : "";
+        const site = isAutoSite(raw?.site) ? raw.site : input.site;
+        if (!/^https?:\/\//i.test(url)) {
+          errors.push(`Skipped "${label.slice(0, 40)}": not an http(s) URL.`);
+          continue;
+        }
+        jobs.push({
+          id: crypto.randomUUID(),
+          site,
+          label: label.slice(0, 120),
+          url,
+          status: "pending",
+          rows: 0,
+          phones: 0,
+          duplicates: 0,
+          batchIds: [],
+          error: null,
+          startedAt: null,
+          finishedAt: null
+        });
+      }
+      jobs = jobs.slice(0, AUTO_MAX_JOBS);
+    } else {
+      const parsed = parseJobLines(input.raw, input.site, input.region);
+      jobs = parsed.jobs;
+      errors = parsed.errors;
+    }
+    if (jobs.length === 0) {
       return {
         ok: false,
-        error: parsed.errors[0] ?? "Add at least one search line.",
-        errors: parsed.errors
+        error: errors[0] ?? "Add at least one search line.",
+        errors
       };
     }
     autoLoopToken += 1;
     autoState = {
       status: "running",
-      jobs: parsed.jobs,
+      jobs,
       index: 0,
       settings: normalizeSettings(input.settings),
       startedAt: (/* @__PURE__ */ new Date()).toISOString(),
       finishedAt: null,
-      message: parsed.errors.length > 0 ? `Queued ${parsed.jobs.length} page(s). It will run all of them unless you press Stop. ${parsed.errors.join(" ")}` : `Queued ${parsed.jobs.length} page(s). It will run all of them unless you press Stop.`,
-      currentTabId: null
+      message: errors.length > 0 ? `Queued ${jobs.length} page(s). It will run all of them unless you press Stop. ${errors.join(" ")}` : `Queued ${jobs.length} page(s). It will run all of them unless you press Stop.`,
+      currentTabId: null,
+      serverRunId: input.serverRunId ?? null
     };
     const token = autoLoopToken;
     pauseRetries = 0;
@@ -1118,7 +1157,7 @@
       broadcastAutoRun();
       schedulePauseRetry();
     });
-    return { ok: true, state: autoState, errors: parsed.errors };
+    return { ok: true, state: autoState, errors };
   }
   async function stopAutoRun(reason) {
     await autoReady;
@@ -1192,6 +1231,7 @@
     interruptAutoSleep();
     stopKeepAlive();
     const tabId = autoState?.currentTabId ?? null;
+    if (serverRunId) await finishServerRun("stopped", "Cleared in the extension.");
     autoState = null;
     if (tabId !== null) {
       await handleStop(tabId).catch(() => null);
@@ -1201,6 +1241,208 @@
     });
     broadcastAutoRun();
   }
+  var DEVICE_KEY = "serverDeviceId";
+  var SERVER_POLL_ALARM = "ucsServerPoll";
+  var deviceId = "";
+  var serverRunId = null;
+  var lastServerSyncAt = 0;
+  var pollingServer = false;
+  var syncingServer = false;
+  var failedStarts = /* @__PURE__ */ new Map();
+  async function loadDeviceId() {
+    try {
+      const stored = await chrome.storage.local.get(DEVICE_KEY);
+      const storedId = typeof stored[DEVICE_KEY] === "string" ? stored[DEVICE_KEY] : "";
+      if (storedId) {
+        deviceId = storedId;
+        return;
+      }
+    } catch {
+    }
+    deviceId = crypto.randomUUID();
+    try {
+      await chrome.storage.local.set({ [DEVICE_KEY]: deviceId });
+    } catch {
+    }
+  }
+  var deviceReady = loadDeviceId().then(() => {
+    if (autoState?.serverRunId) serverRunId = autoState.serverRunId;
+  });
+  async function serverFetch(path, body) {
+    const headers = { "Content-Type": "application/json" };
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    const response = await fetch(`${apiBaseUrl}/api/accounts/extractor${path}`, {
+      method: body === void 0 ? "GET" : "POST",
+      headers,
+      signal: AbortSignal.timeout(2e4),
+      ...body === void 0 ? {} : { body: JSON.stringify(body) }
+    });
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("CRM token missing or expired.");
+    }
+    if (!response.ok) {
+      const raw = await response.text().catch(() => "");
+      throw new Error(`CRM ${response.status}. ${raw.slice(0, 140)}`);
+    }
+    return response.json();
+  }
+  function jobSnapshot() {
+    if (!autoState) return [];
+    return autoState.jobs.map((job, position) => ({
+      position,
+      status: job.status,
+      rows: job.rows,
+      phones: job.phones,
+      duplicates: job.duplicates,
+      batchIds: job.batchIds ?? [],
+      error: job.error
+    }));
+  }
+  async function finishServerRun(status, message) {
+    const runId = serverRunId;
+    if (!runId) return;
+    serverRunId = null;
+    if (autoState) autoState.serverRunId = null;
+    await persistAutoRun();
+    try {
+      await serverFetch(`/runs/${runId}/finish`, {
+        deviceId,
+        status,
+        message: message || autoState?.message || ""
+      });
+    } catch {
+    }
+  }
+  async function syncServerRun(force) {
+    if (!serverRunId || !autoState || syncingServer) return;
+    if (autoState.status === "done" || autoState.status === "stopped") {
+      await finishServerRun(autoState.status, autoState.message || void 0);
+      return;
+    }
+    const now = Date.now();
+    if (!force && now - lastServerSyncAt < 5e3) return;
+    lastServerSyncAt = now;
+    syncingServer = true;
+    try {
+      const out = await serverFetch(`/runs/${serverRunId}/progress`, {
+        deviceId,
+        status: autoState.status,
+        message: autoState.message,
+        jobs: jobSnapshot()
+      });
+      if (out?.cancel) {
+        serverRunId = null;
+        if (autoState) autoState.serverRunId = null;
+        await persistAutoRun();
+        void stopAutoRun("Stopped from the CRM.");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (message.startsWith("CRM 409") || message.includes("CRM 404")) {
+        serverRunId = null;
+        if (autoState) autoState.serverRunId = null;
+        await persistAutoRun();
+        void stopAutoRun("This run was taken over by another browser.");
+      }
+    } finally {
+      syncingServer = false;
+    }
+  }
+  async function releaseServerRun(runId, reason) {
+    if (serverRunId === runId) {
+      serverRunId = null;
+      if (autoState?.serverRunId === runId) autoState.serverRunId = null;
+      await persistAutoRun();
+    }
+    try {
+      await serverFetch(`/runs/${runId}/release`, { deviceId, message: reason });
+    } catch {
+    }
+  }
+  async function pollServerRun() {
+    await Promise.all([settingsReady, autoReady, deviceReady]);
+    if (!authToken || pollingServer) return;
+    pollingServer = true;
+    try {
+      if (serverRunId && autoState) await syncServerRun(true);
+      const busyLocal = Boolean(
+        autoState && !autoState.serverRunId && autoState.status !== "done" && autoState.status !== "stopped"
+      );
+      const out = await serverFetch("/runs/poll", {
+        deviceId,
+        busy: busyLocal,
+        userAgent: navigator.userAgent
+      });
+      const run = out?.run;
+      if (!run) return;
+      if (run.cancel || out.cancel) {
+        if (serverRunId === run.id) {
+          await stopAutoRun("Stopped from the CRM.");
+        }
+        return;
+      }
+      if (!serverRunId) {
+        const failedAt = failedStarts.get(run.id) || 0;
+        if (Date.now() - failedAt < 12e4) {
+          serverRunId = run.id;
+          await releaseServerRun(run.id, "This browser could not start the run.");
+          return;
+        }
+        serverRunId = run.id;
+        const started = await startAutoRun({
+          raw: run.raw || "",
+          site: run.site || "google_maps",
+          region: run.region || "",
+          settings: run.settings,
+          jobs: Array.isArray(out.jobs) ? out.jobs : void 0,
+          serverRunId: run.id
+        });
+        if (!started.ok) {
+          failedStarts.set(run.id, Date.now());
+          await releaseServerRun(run.id, started.error || "The extension could not start this run.");
+        }
+        return;
+      }
+      if (run.id !== serverRunId) {
+        if (autoState?.status === "running") {
+          await releaseServerRun(run.id, "This browser is still finishing another run.");
+          return;
+        }
+        await stopAutoRun("Replaced by a newer CRM run.");
+        serverRunId = null;
+        void pollServerRun();
+        return;
+      }
+      if (serverRunId === run.id && autoState?.status === "paused") {
+        await resumeAutoRun();
+      }
+    } catch {
+    } finally {
+      pollingServer = false;
+    }
+  }
+  function ensureServerPollAlarm() {
+    try {
+      chrome.alarms.create(SERVER_POLL_ALARM, { periodInMinutes: 0.5 });
+    } catch {
+    }
+  }
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === SERVER_POLL_ALARM) void pollServerRun();
+  });
+  chrome.runtime.onStartup?.addListener(() => {
+    ensureServerPollAlarm();
+    void pollServerRun();
+  });
+  chrome.runtime.onInstalled?.addListener(() => {
+    ensureServerPollAlarm();
+    void pollServerRun();
+  });
+  void Promise.all([settingsReady, autoReady, deviceReady]).then(() => {
+    ensureServerPollAlarm();
+    void pollServerRun();
+  }).catch(() => {
+  });
   chrome.runtime.onMessage.addListener(
     (message, sender, sendResponse) => {
       if (typeof message !== "object" || message === null) return false;
@@ -1321,6 +1563,7 @@
         return true;
       }
       if (typed.type === "UCS_AUTORUN_START") {
+        serverRunId = null;
         startAutoRun({
           raw: String(typed.raw ?? ""),
           site: String(typed.site ?? ""),

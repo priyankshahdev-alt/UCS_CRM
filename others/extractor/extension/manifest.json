@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "UCS Extractor - Capture",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Capture business listings from a page you are already viewing, normalise them, and save them to UCS CRM Accounts > Extractor.",
   "minimum_chrome_version": "116",
-  "permissions": ["storage", "sidePanel", "tabs"],
+  "permissions": ["storage", "sidePanel", "tabs", "alarms"],
   "host_permissions": [
     "http://localhost:5000/*",
     "http://127.0.0.1:5000/*",

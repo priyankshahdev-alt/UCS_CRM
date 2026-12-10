@@ -153,6 +153,7 @@ import { ensureHighTierProvenanceSchema } from './bootstrap/ensureHighTierProven
 import { ensureHighTierCollectionSnapshot } from './bootstrap/ensureHighTierCollectionSnapshot.js';
 import { ensureMeetingSchema } from './bootstrap/ensureMeetingSchema.js';
 import { ensureReminderPushSchema } from './bootstrap/ensureReminderPushSchema.js';
+import { ensureReminderWhatsAppSchema } from './bootstrap/ensureReminderWhatsAppSchema.js';
 import { ensureReminderPaymentSchema } from './bootstrap/ensureReminderPaymentSchema.js';
 import { ensureChatSchema } from './bootstrap/ensureChatSchema.js';
 import { ensureSimInventorySchema } from './bootstrap/ensureSimInventorySchema.js';
@@ -1479,6 +1480,7 @@ await ensureBugsSchema().catch(e => console.error('ensureBugsSchema failed:', e?
     await ensureExtractorSchema().catch(e => console.error('ensureExtractorSchema failed:', e?.message || e));
     startExtractorAiWorker();
     await ensureReminderPushSchema().catch(e => console.error('ensureReminderPushSchema failed:', e?.message || e));
+    await ensureReminderWhatsAppSchema().catch(e => console.error('ensureReminderWhatsAppSchema failed:', e?.message || e));
     await ensureReminderPaymentSchema().catch(e => console.error('ensureReminderPaymentSchema failed:', e?.message || e));
     await ensureChatSchema().catch(e => console.error('ensureChatSchema failed:', e?.message || e));
     await ensureSimInventorySchema().catch(e => console.error('ensureSimInventorySchema failed:', e?.message || e));
