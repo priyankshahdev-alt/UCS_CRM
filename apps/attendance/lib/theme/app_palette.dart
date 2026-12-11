@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// UCS Attend palette.
+/// ActiTrack palette.
 ///
 /// 60% Soft White — #F4F6FA app background.
 /// 30% Steel Gray — #5A6473 ink and dark surfaces.

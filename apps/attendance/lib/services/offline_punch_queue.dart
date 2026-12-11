@@ -9,7 +9,9 @@ class OfflinePunchQueue {
   // v2 added `worker_id`: a queue is shared by every account that uses the
   // device, so without it one worker's pending punch was replayed with the
   // next worker's token and landed on the wrong person's attendance.
-  static const int _version = 2;
+  // v3 adds `in_flight` so the foreground app and the background worker can
+  // never replay the same punch at the same time.
+  static const int _version = 3;
 
   static Future<Database> get _database async {
     if (_db != null) return _db!;
@@ -28,7 +30,9 @@ class OfflinePunchQueue {
             punch_method TEXT,
             timestamp TEXT NOT NULL,
             worker_id TEXT,
-            synced INTEGER NOT NULL DEFAULT 0
+            synced INTEGER NOT NULL DEFAULT 0,
+            in_flight INTEGER NOT NULL DEFAULT 0,
+            in_flight_at TEXT
           )
         ''');
       },
@@ -38,9 +42,30 @@ class OfflinePunchQueue {
             'ALTER TABLE pending_punches ADD COLUMN worker_id TEXT',
           );
         }
+        if (oldVersion < 3) {
+          await db.execute(
+            'ALTER TABLE pending_punches ADD COLUMN in_flight INTEGER NOT NULL DEFAULT 0',
+          );
+          await db.execute(
+            'ALTER TABLE pending_punches ADD COLUMN in_flight_at TEXT',
+          );
+        }
       },
     );
     return _db!;
+  }
+
+  static Map<String, dynamic> _toMap(Map<String, Object?> row) {
+    return {
+      'local_id': row['local_id'],
+      'action': row['action'],
+      'code': row['code'],
+      'latitude': row['latitude'],
+      'longitude': row['longitude'],
+      'punch_method': row['punch_method'],
+      'timestamp': row['timestamp'],
+      'worker_id': row['worker_id'],
+    };
   }
 
   /// Add a punch record to the queue.
@@ -75,27 +100,78 @@ class OfflinePunchQueue {
       whereArgs: workerId == null || workerId.isEmpty ? [0] : [0, workerId],
       orderBy: 'timestamp ASC',
     );
-    return rows
-        .map(
-          (r) => {
-            'local_id': r['local_id'],
-            'action': r['action'],
-            'code': r['code'],
-            'latitude': r['latitude'],
-            'longitude': r['longitude'],
-            'punch_method': r['punch_method'],
-            'timestamp': r['timestamp'],
-            'worker_id': r['worker_id'],
-          },
-        )
-        .toList();
+    return rows.map(_toMap).toList();
+  }
+
+  /// Atomically claims the pending punches for one worker.
+  ///
+  /// The foreground app and WorkManager run in different isolates, so an
+  /// in-memory `_syncing` flag cannot stop them both replaying the same row.
+  /// The transaction below marks the selected rows as `in_flight`, and a row
+  /// left behind by a crashed sync is reclaimed after [staleAfter].
+  static Future<List<Map<String, dynamic>>> claimPending({
+    String? workerId,
+    Duration staleAfter = const Duration(minutes: 10),
+  }) async {
+    final db = await _database;
+    final now = DateTime.now().toUtc();
+    final staleBefore = now.subtract(staleAfter).toIso8601String();
+    return db.transaction((txn) async {
+      await txn.update(
+        'pending_punches',
+        {'in_flight': 0, 'in_flight_at': null},
+        where:
+            'synced = 0 AND in_flight = 1 AND (in_flight_at IS NULL OR in_flight_at < ?)',
+        whereArgs: [staleBefore],
+      );
+
+      final where = workerId == null || workerId.isEmpty
+          ? 'synced = 0 AND in_flight = 0'
+          : 'synced = 0 AND in_flight = 0 AND (worker_id IS NULL OR worker_id = ?)';
+      final whereArgs = workerId == null || workerId.isEmpty
+          ? <Object?>[]
+          : <Object?>[workerId];
+
+      final rows = await txn.query(
+        'pending_punches',
+        where: where,
+        whereArgs: whereArgs,
+        orderBy: 'timestamp ASC',
+      );
+      if (rows.isEmpty) return <Map<String, dynamic>>[];
+
+      final ids = rows.map((r) => r['local_id'] as String).toList();
+      final placeholders = List.filled(ids.length, '?').join(',');
+      await txn.update(
+        'pending_punches',
+        {'in_flight': 1, 'in_flight_at': now.toIso8601String()},
+        where: 'local_id IN ($placeholders)',
+        whereArgs: ids,
+      );
+      return rows.map(_toMap).toList();
+    });
+  }
+
+  /// Releases a claimed row after a transient failure so it is retried later.
+  static Future<void> release(String localId) async {
+    final db = await _database;
+    await db.update(
+      'pending_punches',
+      {'in_flight': 0, 'in_flight_at': null},
+      where: 'local_id = ?',
+      whereArgs: [localId],
+    );
   }
 
   /// Number of pending records.
-  static Future<int> pendingCount() async {
+  static Future<int> pendingCount({String? workerId}) async {
     final db = await _database;
     final result = await db.rawQuery(
-      'SELECT COUNT(*) as count FROM pending_punches WHERE synced = 0',
+      workerId == null || workerId.isEmpty
+          ? 'SELECT COUNT(*) as count FROM pending_punches WHERE synced = 0'
+          : 'SELECT COUNT(*) as count FROM pending_punches '
+                'WHERE synced = 0 AND (worker_id IS NULL OR worker_id = ?)',
+      workerId == null || workerId.isEmpty ? null : [workerId],
     );
     return (result.first['count'] as int?) ?? 0;
   }
@@ -114,15 +190,6 @@ class OfflinePunchQueue {
   static Future<void> clear() async {
     final db = await _database;
     await db.delete('pending_punches');
-  }
-
-  static bool _syncing = false;
-
-  /// Whether a sync is currently in progress.
-  static Future<bool> isSyncing() async => _syncing;
-
-  static Future<void> setSyncing(bool v) async {
-    _syncing = v;
   }
 
   /// Close the database (call on app shutdown).

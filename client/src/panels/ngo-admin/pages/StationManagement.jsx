@@ -3678,7 +3678,7 @@ export default function StationManagement() {
               <TempGrantChip
                 key={g.id}
                 name={g.working_fro_name || 'FRO'}
-                title={`Temporary access${g.working_fro_name ? ` — ${g.working_fro_name}` : ''} until ${fmtIstDateTime(g.expires_at)} IST.`}
+                title={`Temporary access${g.working_fro_name ? ` - ${g.working_fro_name}` : ''} until ${fmtIstDateTime(g.expires_at)} IST.${g.instructions ? ` Task: ${g.instructions}` : ''}`}
                 onRevoke={() => setRevokeGrantTarget({ grant: g, station: s.station })}
               />
             ))}
@@ -4342,7 +4342,7 @@ export default function StationManagement() {
                       <TempGrantChip
                         key={g.id}
                         name={g.working_fro_name || 'FRO'}
-                        title={`Temporary access${g.working_fro_name ? ` — ${g.working_fro_name}` : ''} until ${fmtIstDateTime(g.expires_at)} IST.`}
+                        title={`Temporary access${g.working_fro_name ? ` - ${g.working_fro_name}` : ''} until ${fmtIstDateTime(g.expires_at)} IST.${g.instructions ? ` Task: ${g.instructions}` : ''}`}
                         onRevoke={() => setRevokeGrantTarget({ grant: g, station: s.station })}
                       />
                     ))}

@@ -1,4 +1,4 @@
-# attendance_app
+# ActiTrack
 
 A new Flutter project.
 

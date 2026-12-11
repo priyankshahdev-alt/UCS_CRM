@@ -752,8 +752,13 @@ return (
                     ? new Date(s.temp_expires_at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })
                     : '';
                   return (
-                    <span key={`${s.ngo_id || ''}|${s.station}`} style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: '.02em' }}>
-                      {s.station}{expiry ? ` · until ${expiry} IST` : ''}
+                    <span key={`${s.ngo_id || ''}|${s.station}`} style={{ display: 'flex', flexDirection: 'column', fontSize: 9.5, fontWeight: 800, letterSpacing: '.02em' }}>
+                      <span>{s.station}{expiry ? ` · until ${expiry} IST` : ''}</span>
+                      {s.temp_instructions ? (
+                        <span style={{ fontWeight: 500, fontSize: 9, color: '#475569', marginTop: 1, whiteSpace: 'normal', maxWidth: 240 }}>
+                          Task: {s.temp_instructions}
+                        </span>
+                      ) : null}
                     </span>
                   );
                 })}

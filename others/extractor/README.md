@@ -206,7 +206,11 @@ npm run typecheck    # optional
 ```
 
 Load locally: `chrome://extensions` → Developer mode → **Load unpacked** →
-`extractor/extension/release`.
+`others/extractor/extension/release`.
+
+The worker polls the CRM (`chrome.alarms`, every 30s) so the panel can queue
+runs. Upgrading from 1.4 requires a fresh install/reload: the new `alarms`
+permission is only picked up when Chrome reloads the unpacked extension.
 
 For a per-user package (API base + token pre-filled), download it from
 **Accounts → Extractor → Extension Setup**. The zip's `config.js` is injected

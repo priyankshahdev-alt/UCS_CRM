@@ -2,14 +2,14 @@ import { useState, useEffect, useRef, useCallback, Fragment } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 
-const STEPS = ['Personal Details', 'Address', 'Education', 'Experience', 'Family', 'Profile Photo', 'Digital Signature', 'Review & Submit']
+const STEPS = ['Personal Details', 'Address', 'Education', 'Experience', 'Family', 'Profile Photo', 'Digital Signature', 'Terms & Conditions', 'Review & Submit']
 
 // capturedSignature holds either an unsaved canvas snapshot (data:) or the
 // stored S3 URL returned by the server. Which one it is decides whether the
 // final submit uploads or simply commits.
 const isDataUrl = (v) => typeof v === 'string' && v.startsWith('data:')
 const sourceLabel = (s) => (s === 'hr_form' ? 'HR Form' : s === 'submitted_form' ? 'Online Form' : s === 'admin' ? 'HR (on behalf)' : null)
-const STEP_SUBS = ['Tell us about yourself', 'Your permanent address', 'Your highest qualification', 'Previous work experience', 'Family members', 'Take a clear photo', 'Sign digitally', 'Verify and submit']
+const STEP_SUBS = ['Tell us about yourself', 'Your permanent address', 'Your highest qualification', 'Previous work experience', 'Family members', 'Take a clear photo', 'Sign digitally', 'Read and accept', 'Verify and submit']
 
 const INITIAL = {
   personal: { name: '', email: '', phone: '', alternate_phone: '', dob: '', gender: '', father_husband_name: '', marital_status: '', pan_number: '', aadhar_number: '' },
@@ -45,7 +45,16 @@ export default function Onboarding() {
   const [photo, setPhoto] = useState(null)
   const [docs, setDocs] = useState({})
   const [policies, setPolicies] = useState([])
+  const [policiesLoaded, setPoliciesLoaded] = useState(false)
+  const [policiesError, setPoliciesError] = useState('')
   const [accepted, setAccepted] = useState([])
+  const [acceptedPolicyIds, setAcceptedPolicyIds] = useState([])
+  const [acceptedDeclaration, setAcceptedDeclaration] = useState(false)
+  const [submissionId, setSubmissionId] = useState(null)
+  const [consentBusy, setConsentBusy] = useState(false)
+  // What the success screen needs to send the copy: PDF link, HR address and
+  // the pre-written message.
+  const [shareInfo, setShareInfo] = useState(null)
   const [capturedPhoto, setCapturedPhoto] = useState(null)
   const [capturedDocs, setCapturedDocs] = useState({})
   const [capturedSignature, setCapturedSignature] = useState(null)
@@ -66,7 +75,10 @@ export default function Onboarding() {
   useEffect(() => {
     const token = localStorage.getItem('ucs_token')
     if (token) {
-      api.policies().then(d => setPolicies(Array.isArray(d) ? d : d?.policies || [])).catch(() => {})
+      api.policies()
+        .then(d => { setPolicies(Array.isArray(d) ? d : d?.policies || []); setPoliciesError('') })
+        .catch((e) => setPoliciesError(e.message || 'Could not load terms and conditions'))
+        .finally(() => setPoliciesLoaded(true))
       // Auto-fetch the volunteer's already-saved profile so personal details
       // (and the rest) are shown immediately if they filled the form before.
       api.myProfile().then(applyProfile).catch(() => {})
@@ -104,7 +116,7 @@ export default function Onboarding() {
   }, [])
 
   // Keep the signature in step with the submitted form without a manual reload.
-  // Only the signature fields are refreshed — re-running applyProfile here would
+  // Only the signature fields are refreshed - re-running applyProfile here would
   // overwrite whatever else the volunteer is still typing. Skipped while a
   // re-sign is in progress and after the form is submitted.
   useEffect(() => {
@@ -169,7 +181,26 @@ export default function Onboarding() {
     setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(() => t.remove(), 300) }, 3000)
   }
 
-  const nextStep = () => {
+  // Every policy carries its own tick box. `allPoliciesAccepted` is the single
+  // gate used by the Continue button and the final submit, so a new policy added
+  // by HR cannot be skipped just because the page was already open.
+  const allPolicyIds = (policies || []).map((p) => String(p.id))
+  const allPoliciesAccepted = allPolicyIds.length
+    ? allPolicyIds.every((id) => acceptedPolicyIds.includes(id))
+    : acceptedDeclaration
+  const togglePolicy = (id) => {
+    const key = String(id)
+    setAcceptedPolicyIds((prev) =>
+      prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key],
+    )
+  }
+  const toggleAllPolicies = () => {
+    setAcceptedPolicyIds((prev) =>
+      allPolicyIds.length && prev.length === allPolicyIds.length ? [] : allPolicyIds,
+    )
+  }
+
+  const nextStep = async () => {
     if (step === 0) {
       if (!form.personal.name) return showToast('Full Name is required', 'error')
       if (!form.personal.email) return showToast('Email is required', 'error')
@@ -182,6 +213,23 @@ export default function Onboarding() {
       if (valid.length < 3) return showToast('Please add at least 3 family members', 'error')
       for (const m of form.family) {
         if (m.phone && m.phone.replace(/\D/g, '').length < 10) return showToast('Valid phone required for ' + (m.name || 'family member'), 'error')
+      }
+    }
+    // Leaving the Terms & Conditions step records the acceptance on the server
+    // before any signature is locked or the form is submitted. The returned row
+    // id is what makes the submission email idempotent.
+    if (step === 7) {
+      if (!allPoliciesAccepted) return showToast('Please tick every condition to continue', 'error')
+      if (policiesError) return showToast('Terms and conditions could not be loaded. Please refresh and try again.', 'error')
+      setConsentBusy(true)
+      try {
+        const res = await api.acceptPolicies(acceptedPolicyIds)
+        setSubmissionId(res.submission_id)
+      } catch (e) {
+        showToast(e.message || 'Could not record your acceptance. Please try again.', 'error')
+        return
+      } finally {
+        setConsentBusy(false)
       }
     }
     setStep(s => s + 1)
@@ -256,7 +304,10 @@ export default function Onboarding() {
       const d = await api.login(id, pw)
       localStorage.setItem('ucs_token', d.token)
       localStorage.setItem('ucs_worker', JSON.stringify(d.user))
-      api.policies().then(p => setPolicies(Array.isArray(p) ? p : p?.policies || [])).catch(() => {})
+      api.policies()
+        .then(p => { setPolicies(Array.isArray(p) ? p : p?.policies || []); setPoliciesError('') })
+        .catch((e) => setPoliciesError(e.message || 'Could not load terms and conditions'))
+        .finally(() => setPoliciesLoaded(true))
       try {
         applyProfile(await api.myProfile())
       } catch {}
@@ -280,6 +331,11 @@ export default function Onboarding() {
     setStep(0)
     setSubmitted(false)
     setError('')
+    setAcceptedPolicyIds([])
+    setAcceptedDeclaration(false)
+    setSubmissionId(null)
+    setShareInfo(null)
+    setPoliciesError('')
     document.getElementById('wizard-screen').classList.add('hidden')
     document.getElementById('login-screen').style.display = ''
   }
@@ -292,8 +348,23 @@ export default function Onboarding() {
       setStep(6)
       return
     }
+    if (!allPoliciesAccepted) {
+      showToast('Please tick every condition before submitting', 'error')
+      setStep(7)
+      return
+    }
     setLoading(true)
     try {
+      // Normally recorded when leaving the Terms step; this covers a submit after
+      // a reload, when that state is gone.
+      let sid = submissionId
+      if (!sid) {
+        const res = await api.acceptPolicies(acceptedPolicyIds)
+        sid = res.submission_id
+        setSubmissionId(sid)
+      }
+      const primaryPolicyId = policies?.[0]?.id || null
+
       if (capturedPhoto && capturedPhoto.startsWith('data:')) {
         await api.uploadPhoto(capturedPhoto.split(',')[1], 'image/jpeg')
       }
@@ -310,12 +381,12 @@ export default function Onboarding() {
       // only when the value was still a data: URL, so a signature already stored
       // on the server was never committed and stayed an unlocked draft forever.
       if (sigState.status === 'signed') {
-        // Already locked on a previous submit — leave the signed date alone.
+        // Already locked on a previous submit - leave the signed date alone.
       } else if (isDataUrl(capturedSignature)) {
-        await api.uploadSignature(capturedSignature.split(',')[1], 'image/png', { commit: true })
+        await api.uploadSignature(capturedSignature.split(',')[1], 'image/png', { commit: true, policy_id: primaryPolicyId })
         setSigState({ status: 'signed', signedAt: new Date().toISOString(), source: 'hr_form' })
       } else if (capturedSignature) {
-        const res = await api.commitSignature()
+        const res = await api.commitSignature({ policy_id: primaryPolicyId })
         setSigState({ status: res.signature_status || 'signed', signedAt: res.signature_signed_at || null, source: 'hr_form' })
       }
       const pd = {
@@ -341,14 +412,64 @@ export default function Onboarding() {
       }
       const cleanArr = a => a.filter(x => Object.values(x).some(v => v))
       const objToArr = o => Object.values(o).some(v => v) ? [o] : undefined
-      await api.submitOnboarding({
+      const result = await api.submitOnboarding({
         personal_details: pd,
         education: objToArr(form.education),
         family: cleanArr(form.family).length ? cleanArr(form.family) : undefined,
         previous_organizations: objToArr(form.experience),
+        submission_id: sid,
       })
+      setShareInfo(result)
+      if (result.share_error) showToast('Form saved. PDF link could not be prepared.', 'error')
       setSubmitted(true)
     } catch (err) { showToast('Failed: ' + err.message, 'error') } finally { setLoading(false) }
+  }
+
+  // Opens the employee's own Gmail compose window. From: is their signed-in
+  // Google account, so the mail genuinely comes from them. Gmail does not allow
+  // a compose URL to attach a file, so the signed PDF is linked in the body and
+  // a separate Download button is offered.
+  const openGmail = () => {
+    if (!shareInfo?.hr_mail_to) {
+      showToast('HR email is not configured. Download the PDF and send it to HR.', 'error')
+      return
+    }
+    const to = encodeURIComponent(shareInfo.hr_mail_to)
+    const cc = encodeURIComponent(shareInfo.employee_email || '')
+    const su = encodeURIComponent(shareInfo.mail_subject || 'Signed onboarding form')
+    const body = encodeURIComponent(shareInfo.mail_body || '')
+    const url = `https://mail.google.com/mail/?view=cm&fs=1&to=${to}${cc ? `&cc=${cc}` : ''}&su=${su}&body=${body}`
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
+
+  // Non-Gmail fallback: the OS mail app, pre-filled the same way.
+  const openMailApp = () => {
+    if (!shareInfo?.hr_mail_to) {
+      showToast('HR email is not configured.', 'error')
+      return
+    }
+    const to = encodeURIComponent(shareInfo.hr_mail_to)
+    const cc = encodeURIComponent(shareInfo.employee_email || '')
+    const su = encodeURIComponent(shareInfo.mail_subject || 'Signed onboarding form')
+    const body = encodeURIComponent(shareInfo.mail_body || '')
+    window.location.href = `mailto:${to}?${cc ? `cc=${cc}&` : ''}subject=${su}&body=${body}`
+  }
+
+  // The form is already saved; this just rebuilds the PDF/link if preparation
+  // failed the first time.
+  const retryShare = async () => {
+    if (!submissionId) return
+    setLoading(true)
+    try {
+      const result = await api.submitOnboarding({ submission_id: submissionId })
+      setShareInfo(result)
+      if (result.share_error) showToast(result.share_error, 'error')
+      else showToast('PDF ready')
+    } catch (e) {
+      showToast(e.message, 'error')
+    } finally {
+      setLoading(false)
+    }
   }
 
   const openCamera = async (mode) => {
@@ -417,7 +538,7 @@ export default function Onboarding() {
     }
   }
 
-  // Only reachable for an unsaved or draft signature — a committed one renders
+  // Only reachable for an unsaved or draft signature - a committed one renders
   // read-only and never offers this.
   const clearSignature = () => { setCapturedSignature(null); setSigState({ status: null, signedAt: null, source: null }); setShowCamera(false) }
 
@@ -542,7 +663,7 @@ export default function Onboarding() {
       case 3: return card(
         <div>
           <div className="field-grid">
-            <div className="full">{fi('Organization Name', form.experience.organization_name, 'experience.organization_name', 'text', 'Company name')}</div>
+            <div className="full">{fi('Organization Name', form.experience.organization_name, 'experience.organization_name', 'text', 'Organisation name')}</div>
             {fi('Role / Designation', form.experience.role, 'experience.role', 'text', 'Your role')}
             {fi('From Year', form.experience.from_year, 'experience.from_year', 'text', '2020')}
             {fi('To Year', form.experience.to_year, 'experience.to_year', 'text', '2023')}
@@ -617,7 +738,7 @@ export default function Onboarding() {
                 />
                 <div className="flex gap-3 justify-center mt-4">
                   <button onClick={cancelResign} className="rounded-lg border border-gray-300 bg-white text-gray-700 text-sm px-4 py-2 hover:bg-gray-50 cursor-pointer transition-colors">Cancel</button>
-                  <button disabled={sigSaving} onClick={saveSignature} className="rounded-lg bg-blue-500 text-white font-medium text-sm px-6 py-2.5 hover:bg-blue-600 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer transition-colors">{sigSaving ? 'Saving…' : 'Save Updated Signature'}</button>
+                  <button disabled={sigSaving} onClick={saveSignature} className="rounded-lg bg-blue-500 text-white font-medium text-sm px-6 py-2.5 hover:bg-blue-600 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer transition-colors">{sigSaving ? 'Saving...' : 'Save Updated Signature'}</button>
                 </div>
               </div>
             ) : locked ? (
@@ -649,7 +770,7 @@ export default function Onboarding() {
                   onTouchStart={e => { e.preventDefault(); const c = canvasRef.current; const ctx = c.getContext('2d'); const r = c.getBoundingClientRect(); const t = e.touches[0]; ctx.beginPath(); ctx.moveTo(t.clientX - r.left, t.clientY - r.top); let drawing = true; const move = (ev) => { if (!drawing) return; ev.preventDefault(); const x = ev.touches ? ev.touches[0].clientX - r.left : ev.clientX - r.left; const y = ev.touches ? ev.touches[0].clientY - r.top : ev.clientY - r.top; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = '#000'; ctx.lineTo(x, y); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x, y) }; const up = () => { drawing = false }; c.ontouchmove = move; c.ontouchend = up; }}
                 />
                 <div className="flex gap-3 justify-center mt-4">
-                  <button disabled={sigSaving} className="rounded-lg bg-blue-500 text-white font-medium text-sm px-6 py-2.5 hover:bg-blue-600 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer transition-colors" onClick={saveSignature}>{sigSaving ? 'Saving…' : 'Save Signature'}</button>
+                  <button disabled={sigSaving} className="rounded-lg bg-blue-500 text-white font-medium text-sm px-6 py-2.5 hover:bg-blue-600 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer transition-colors" onClick={saveSignature}>{sigSaving ? 'Saving...' : 'Save Signature'}</button>
                 </div>
                 <p className="text-xs text-gray-400 mt-3 text-center">Saved immediately, so HR can see it before you finish the form.</p>
               </div>
@@ -658,6 +779,56 @@ export default function Onboarding() {
         )
       }
       case 7: {
+        const allIds = (policies || []).map(p => String(p.id))
+        const acceptedCount = allIds.filter(id => acceptedPolicyIds.includes(id)).length
+        return card(
+        <div>
+          <p className="text-sm text-gray-500 mb-4">Please read each condition below and tick its box to accept it. All conditions must be accepted before you continue.</p>
+          {policiesError ? (
+            <div className="p-3 rounded-lg bg-red-50 text-red-600 text-sm mb-4">{policiesError}</div>
+          ) : !policiesLoaded ? (
+            <div className="text-sm text-gray-400 text-center py-6">Loading terms...</div>
+          ) : policies.length === 0 ? (
+            <label className="flex items-start gap-3 bg-gray-50 border border-gray-200 rounded-xl p-4 cursor-pointer select-none">
+              <input type="checkbox" checked={acceptedDeclaration} onChange={e => setAcceptedDeclaration(e.target.checked)} className="mt-0.5 w-4 h-4" />
+              <span className="text-sm text-gray-700 leading-relaxed">
+                I confirm that I have read, understood and accept the volunteer terms and conditions, code of conduct and policies.
+              </span>
+            </label>
+          ) : (
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">{acceptedCount} of {allIds.length} accepted</span>
+                <label className="flex items-center gap-2 text-xs font-medium text-blue-600 cursor-pointer select-none">
+                  <input type="checkbox" checked={allIds.length > 0 && acceptedCount === allIds.length} onChange={toggleAllPolicies} className="w-4 h-4" />
+                  Select all
+                </label>
+              </div>
+              <div className="space-y-3 mb-4">
+                {policies.map((p, i) => {
+                  const id = String(p.id)
+                  const ok = acceptedPolicyIds.includes(id)
+                  return (
+                    <div key={p.id || i} className={`border rounded-xl p-4 transition-colors ${ok ? 'border-emerald-300 bg-emerald-50/40' : 'border-gray-200 bg-gray-50'}`}>
+                      <div className="flex items-start justify-between gap-3 mb-1">
+                        <div className="text-sm font-semibold text-gray-900">{i + 1}. {p.title}</div>
+                        {ok && <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wide shrink-0">Accepted</span>}
+                      </div>
+                      <div className="text-sm text-gray-600 leading-relaxed whitespace-pre-line mb-3">{p.content}</div>
+                      <label className="flex items-start gap-2 cursor-pointer select-none">
+                        <input type="checkbox" checked={ok} onChange={() => togglePolicy(p.id)} className="mt-0.5 w-4 h-4" />
+                        <span className="text-xs text-gray-700">I have read and accept this condition.</span>
+                      </label>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+        )
+      }
+      case 8: {
         const row = (k, v) => (
           <div className="flex justify-between items-center py-2.5 px-3 border-b border-gray-100 last:border-b-0">
             <span className="text-sm text-gray-500">{k}</span>
@@ -700,7 +871,13 @@ export default function Onboarding() {
                 {row('Bank', form.bank.bank_name)}{row('Holder', form.bank.account_holder_name)}{row('IFSC', form.bank.ifsc_code)}{row('Account No', form.bank.account_number)}
               </Fragment>
             )}
-            {rsec('Signature', row('Digital Signature', capturedSignature ? (sigState.status === 'signed' ? 'Signed ✔ (locked)' : 'Saved — locks on submit') : null))}
+            {rsec('Signature', row('Digital Signature', capturedSignature ? (sigState.status === 'signed' ? 'Signed \u2714 (locked)' : 'Saved - locks on submit') : null))}
+            {rsec('Consent & delivery',
+              <Fragment>
+                {row('Terms & Conditions', allPoliciesAccepted ? (policies.length ? policies.length + ' of ' + policies.length + ' accepted' : 'Accepted') : null)}
+                {row('Signed form', 'You will send it to HR from your email after submit')}
+              </Fragment>
+            )}
           </div>
         )
       }
@@ -724,7 +901,7 @@ export default function Onboarding() {
           <div className="space-y-4">
             <div><label className="block text-sm font-medium text-gray-700 mb-1.5">Login ID / Email</label><input id="login-id" type="text" placeholder="Enter your login ID or email" autoComplete="username" className="w-full rounded-xl border border-gray-300 bg-white py-2.5 px-3.5 text-sm text-gray-900 placeholder-gray-400 transition-colors" /></div>
             <div><label className="block text-sm font-medium text-gray-700 mb-1.5">Password</label><input id="login-pass" type="password" placeholder="Enter your password" autoComplete="current-password" className="w-full rounded-xl border border-gray-300 bg-white py-2.5 px-3.5 text-sm text-gray-900 placeholder-gray-400 transition-colors" /></div>
-            <button onClick={doLogin} id="login-btn" disabled={loginLoading} className="w-full rounded-xl bg-blue-500 text-white font-semibold text-sm py-2.5 hover:bg-blue-600 transition-colors disabled:opacity-50 min-h-[44px]">
+            <button onClick={doLogin} id="login-btn" disabled={loginLoading} className="w-full rounded-xl bg-blue-500 text-white font-semibold text-sm py-2.5 hover:bg-blue-600 transition-colors disabled:opacity-50 min-h-[44px] cursor-pointer">
               <span id="login-btn-text">{loginLoading ? 'Signing in...' : 'Sign In'}</span>
               <svg id="login-btn-spinner" className={`w-4 h-4 animate-spin inline ${loginLoading ? '' : 'hidden'}`} viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" className="opacity-25"/><path d="M4 12a8 8 0 018-8" stroke="currentColor" strokeWidth="4" strokeLinecap="round" className="opacity-75"/></svg>
             </button>
@@ -744,22 +921,22 @@ export default function Onboarding() {
             </button>
           </div>
           {submitted ? (
-            <div className="flex items-center justify-center gap-3 mb-4">
+            <div className="flex items-center justify-center gap-1.5 mb-4">
               {STEPS.map((_, i) => (
                 <Fragment key={i}>
-                  <div className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold bg-blue-500 text-white">✓</div>
-                  {i < STEPS.length - 1 && <div className="w-10 h-0.5 rounded bg-blue-500"></div>}
+                  <div className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold bg-blue-500 text-white">{'\u2713'}</div>
+                  {i < STEPS.length - 1 && <div className="flex-1 h-0.5 rounded bg-blue-500"></div>}
                 </Fragment>
               ))}
             </div>
           ) : (
-            <div className="flex items-center justify-center gap-3 mb-4">
+            <div className="flex items-center justify-center gap-1.5 mb-4">
               {STEPS.map((_, i) => (
                 <Fragment key={i}>
-                  <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-colors flex-shrink-0 cursor-pointer border-none ${i <= step ? 'bg-blue-500 text-white' : 'bg-gray-200 text-gray-400 hover:bg-gray-300'}`} onClick={() => { if (i <= step) setStep(i) }}>
-                    {i < step ? '✓' : i + 1}
+                  <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold transition-colors flex-shrink-0 cursor-pointer border-none ${i <= step ? 'bg-blue-500 text-white' : 'bg-gray-200 text-gray-400 hover:bg-gray-300'}`} onClick={() => { if (i <= step) setStep(i) }}>
+                    {i < step ? '\u2713' : i + 1}
                   </div>
-                  {i < STEPS.length - 1 && <div className={`w-10 h-0.5 rounded transition-colors ${i < step ? 'bg-blue-500' : 'bg-gray-200'}`}></div>}
+                  {i < STEPS.length - 1 && <div className={`flex-1 h-0.5 rounded transition-colors ${i < step ? 'bg-blue-500' : 'bg-gray-200'}`}></div>}
                 </Fragment>
               ))}
             </div>
@@ -773,24 +950,47 @@ export default function Onboarding() {
         </div>
 
         {submitted ? (
-          <div className="text-center py-16">
+          <div className="text-center py-10">
             <div className="w-20 h-20 mx-auto mb-5 rounded-full bg-emerald-100 flex items-center justify-center">
               <svg className="w-10 h-10 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><polyline points="20 6 9 17 4 12"/></svg>
             </div>
             <h2 className="text-xl font-bold text-gray-900 mb-2">All Done!</h2>
-            <p className="text-sm text-gray-500 max-w-xs mx-auto leading-relaxed">Your onboarding has been submitted. We'll review and get back to you soon.</p>
+            <p className="text-sm text-gray-500 max-w-sm mx-auto leading-relaxed">
+              Your form is saved. Now send a copy to HR from your own email.
+            </p>
+            {shareInfo?.share_error && (
+              <div className="max-w-sm mx-auto mt-2">
+                <p className="text-xs text-amber-600 leading-relaxed">{shareInfo.share_error}</p>
+                <button onClick={retryShare} disabled={loading}
+                  className="mt-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-700 text-xs font-medium px-4 py-2 hover:bg-amber-100 transition-colors disabled:opacity-50 cursor-pointer">
+                  Retry PDF
+                </button>
+              </div>
+            )}
+            <div className="mt-6 space-y-3 max-w-sm mx-auto">
+              <button onClick={openGmail} disabled={!shareInfo?.hr_mail_to}
+                className="w-full rounded-xl bg-red-500 text-white font-semibold text-sm py-2.5 hover:bg-red-600 transition-colors disabled:opacity-50 min-h-[44px] cursor-pointer">
+                Send from my Gmail
+              </button>
+              <button onClick={openMailApp} className="text-xs text-gray-500 underline bg-transparent border-none cursor-pointer">
+                Use another email app
+              </button>
+            </div>
+            <p className="text-xs text-gray-400 max-w-sm mx-auto mt-5 leading-relaxed">
+              In the Gmail window, check the message and press Send. The signed PDF link is already in the message.
+            </p>
           </div>
         ) : (
           <div id="step-content" className="anim">{renderStep()}</div>
         )}
 
-        {!submitted && step < 7 && (
-          <button onClick={nextStep}
+        {!submitted && step < 8 && (
+          <button onClick={nextStep} disabled={consentBusy}
             className="w-full rounded-xl bg-blue-500 text-white font-semibold text-sm py-2.5 hover:bg-blue-600 transition-colors disabled:opacity-50 min-h-[44px]">
-            Continue
+            {consentBusy ? 'Recording acceptance...' : 'Continue'}
           </button>
         )}
-        {!submitted && step === 7 && (
+        {!submitted && step === 8 && (
           <button onClick={handleSubmit} disabled={loading}
             className="w-full rounded-xl bg-emerald-500 text-white font-semibold text-sm py-2.5 hover:bg-emerald-600 transition-colors disabled:opacity-50 min-h-[44px]">
             {loading ? (

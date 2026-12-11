@@ -27,15 +27,15 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       >()
       ?.createNotificationChannel(
         const AndroidNotificationChannel(
-          'ufs_attend_channel',
-          'UCS Attend Notifications',
-          description: 'Push notifications from UCS Attend',
+          'actitrack_channel',
+          'ActiTrack Notifications',
+          description: 'Push notifications from ActiTrack',
           importance: Importance.high,
         ),
       );
 
   final title =
-      message.notification?.title ?? message.data['title'] ?? 'UCS Attend';
+      message.notification?.title ?? message.data['title'] ?? 'ActiTrack';
   final body = message.notification?.body ?? message.data['body'] ?? '';
   final payload =
       '${message.data['type'] ?? ''}|${message.data['referenceId'] ?? ''}';
@@ -50,9 +50,9 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       body.isEmpty ? title : body,
       const NotificationDetails(
         android: AndroidNotificationDetails(
-          'ufs_attend_channel',
-          'UCS Attend Notifications',
-          channelDescription: 'Push notifications from UCS Attend',
+          'actitrack_channel',
+          'ActiTrack Notifications',
+          channelDescription: 'Push notifications from ActiTrack',
           icon: 'notification_icon',
           importance: Importance.high,
           priority: Priority.high,
@@ -111,9 +111,9 @@ class NotificationService extends ChangeNotifier {
         >()
         ?.createNotificationChannel(
           const AndroidNotificationChannel(
-            'ufs_attend_channel',
-            'UCS Attend Notifications',
-            description: 'Push notifications from UCS Attend',
+            'actitrack_channel',
+            'ActiTrack Notifications',
+            description: 'Push notifications from ActiTrack',
             importance: Importance.high,
           ),
         );
@@ -168,9 +168,9 @@ class NotificationService extends ChangeNotifier {
         body.isEmpty ? title : body,
         const NotificationDetails(
           android: AndroidNotificationDetails(
-            'ufs_attend_channel',
-            'UCS Attend Notifications',
-            channelDescription: 'Push notifications from UCS Attend',
+            'actitrack_channel',
+            'ActiTrack Notifications',
+            channelDescription: 'Push notifications from ActiTrack',
             icon: 'notification_icon',
             importance: Importance.high,
             priority: Priority.high,
@@ -193,7 +193,7 @@ class NotificationService extends ChangeNotifier {
 
   Future<void> _onForegroundMessage(RemoteMessage message) async {
     final title =
-        message.notification?.title ?? message.data['title'] ?? 'UCS Attend';
+        message.notification?.title ?? message.data['title'] ?? 'ActiTrack';
     final body = message.notification?.body ?? message.data['body'] ?? '';
     final payload =
         '${message.data['type'] ?? ''}|${message.data['referenceId'] ?? ''}';
@@ -206,9 +206,9 @@ class NotificationService extends ChangeNotifier {
       body.isEmpty ? title : body,
       const NotificationDetails(
         android: AndroidNotificationDetails(
-          'ufs_attend_channel',
-          'UCS Attend Notifications',
-          channelDescription: 'Push notifications from UCS Attend',
+          'actitrack_channel',
+          'ActiTrack Notifications',
+          channelDescription: 'Push notifications from ActiTrack',
           icon: 'notification_icon',
           importance: Importance.high,
           priority: Priority.high,

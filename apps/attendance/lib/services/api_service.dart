@@ -299,10 +299,29 @@ class ApiService {
 
   /// Renews the access token at startup when it has lapsed but a refresh token
   /// is still held, so an expired access token never forces a logout.
-  static Future<void> ensureSession() async {
+  ///
+  /// Returns false when there is no usable session left. A queued punch must
+  /// stay on the device in that case — it should be replayed after login, not
+  /// deleted as if the server had rejected it.
+  static Future<bool> ensureSession() async {
+    // Load the cached token first so `_accessTokenExpiry` is populated before
+    // deciding whether a refresh is needed.
+    final cachedToken = await getToken();
+    final cachedExpiry = _accessTokenExpiry ?? _jwtExpiry(cachedToken ?? '');
+    if (cachedToken != null &&
+        cachedToken.isNotEmpty &&
+        (cachedExpiry == null || cachedExpiry.isAfter(DateTime.now()))) {
+      return true;
+    }
+
     final refresh = await getRefreshToken();
-    if (refresh == null || refresh.isEmpty) return;
+    if (refresh == null || refresh.isEmpty) return false;
     await _ensureFreshToken();
+    final token = await getToken();
+    if (token == null || token.isEmpty) return false;
+    final expiry = _accessTokenExpiry ?? _jwtExpiry(token);
+    if (expiry == null) return true;
+    return expiry.isAfter(DateTime.now());
   }
 
   static Future<String?> getToken() async {
@@ -491,6 +510,16 @@ class ApiService {
       throw ApiException(
         ApiErrorKind.server,
         serverMessage ?? fallback,
+        statusCode: res.statusCode,
+      );
+    }
+    // An expired session is not a business rejection. Treat it as retryable so
+    // an offline punch is kept until the worker signs in and the queue can be
+    // replayed, instead of being silently dropped.
+    if (res.statusCode == 401) {
+      throw ApiException(
+        ApiErrorKind.network,
+        serverMessage ?? 'Your session expired. Please sign in again.',
         statusCode: res.statusCode,
       );
     }

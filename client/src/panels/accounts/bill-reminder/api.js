@@ -147,6 +147,10 @@ export async function fetchWhatsAppReplies() {
   return request('GET', 'reminders/whatsapp/replies')
 }
 
+export async function fetchWhatsAppDigests() {
+  return request('GET', 'reminders/whatsapp/digests')
+}
+
 // OpenWA session/pairing proxy (backend injects the gateway API key).
 export async function listOpenwaSessions() {
   return request('GET', 'openwa/sessions')

@@ -4,6 +4,7 @@ import {
   connectOpenwaSession,
   deleteWhatsAppRecipient,
   disconnectOpenwaSession,
+  fetchWhatsAppDigests,
   fetchWhatsAppReplies,
   fetchWhatsAppSettings,
   getOpenwaQr,
@@ -108,12 +109,12 @@ export default function WhatsAppAlerts() {
   const [recipients, setRecipients] = useState([])
   const [deliveries, setDeliveries] = useState([])
   const [replies, setReplies] = useState([])
+  const [digests, setDigests] = useState([])
   const [sessionId, setSessionId] = useState('')
-  const [form, setForm] = useState({ enabled: false, paused: false, ai_paid: true, alerts: ALERT_OPTIONS.map(o => o.key), template: '' })
+  const [form, setForm] = useState({ enabled: false, paused: false, ai_paid: true, digest_time: '09:00', alerts: ALERT_OPTIONS.map(o => o.key), template: '' })
   const [defaultTemplate, setDefaultTemplate] = useState('')
   const [saving, setSaving] = useState(false)
   const [sendingPending, setSendingPending] = useState(false)
-  const [forceResend, setForceResend] = useState(false)
   const [pausing, setPausing] = useState(false)
   const [connecting, setConnecting] = useState(false)
   const [qrOpen, setQrOpen] = useState(false)
@@ -147,6 +148,13 @@ export default function WhatsAppAlerts() {
     } catch { /* keep current */ }
   }, [])
 
+  const loadDigests = useCallback(async () => {
+    try {
+      const data = await fetchWhatsAppDigests()
+      if (Array.isArray(data)) setDigests(data)
+    } catch { /* keep current */ }
+  }, [])
+
   const loadSettings = useCallback(async () => {
     try {
       const data = await fetchWhatsAppSettings()
@@ -155,12 +163,14 @@ export default function WhatsAppAlerts() {
       setRecipients(Array.isArray(data?.recipients) ? data.recipients : [])
       setDeliveries(Array.isArray(data?.deliveries) ? data.deliveries : [])
       setReplies(Array.isArray(data?.replies) ? data.replies : [])
+      setDigests(Array.isArray(data?.digests) ? data.digests : [])
       setDefaultTemplate(data?.default_template || '')
       setSessionId(config.session_id || '')
       setForm({
         enabled: Boolean(config.enabled),
         paused: Boolean(config.paused),
         ai_paid: config.ai_paid !== false,
+        digest_time: config.digest_time || '09:00',
         alerts: Array.isArray(config.alerts) && config.alerts.length ? config.alerts : ALERT_OPTIONS.map(o => o.key),
         template: config.template || data?.default_template || '',
       })
@@ -197,9 +207,12 @@ export default function WhatsAppAlerts() {
   // payload would overwrite a template the user is still editing.
   useEffect(() => {
     if (accessDenied) return undefined
-    const timer = setInterval(loadReplies, 30000)
+    const timer = setInterval(() => {
+      loadReplies()
+      loadDigests()
+    }, 30000)
     return () => clearInterval(timer)
-  }, [accessDenied, loadReplies])
+  }, [accessDenied, loadReplies, loadDigests])
 
   const stopPolling = useCallback(() => {
     if (pollRef.current) clearInterval(pollRef.current)
@@ -324,6 +337,7 @@ export default function WhatsAppAlerts() {
         enabled: form.enabled,
         paused: form.paused,
         ai_paid: form.ai_paid,
+        digest_time: form.digest_time,
         alerts: form.alerts,
         template: form.template,
         session_id: sessionId || '',
@@ -395,26 +409,26 @@ export default function WhatsAppAlerts() {
 
   const handleSendPending = async () => {
     const ok = window.confirm(
-      forceResend
-        ? 'Resend all pending reminders on WhatsApp?\n\nThis will also resend messages already sent today.'
-        : 'Send all pending reminders on WhatsApp now?\n\nReminders already sent today will be skipped, so nothing goes twice.',
+      'Send one numbered digest of all pending bills on WhatsApp now?\n\n' +
+      'Replies like "1 paid" or "1,3 paid" will mark those bills paid.',
     )
     if (!ok) return
 
     setSendingPending(true)
     try {
-      const res = await sendPendingWhatsApp({ force: forceResend })
+      const res = await sendPendingWhatsApp()
       const parts = [
-        `${res?.sent || 0} message${res?.sent === 1 ? '' : 's'} sent`,
-        `${res?.skipped || 0} already sent today`,
+        `${res?.vi_bills || 0} VI bill${res?.vi_bills === 1 ? '' : 's'} in 1 digest`,
+        `${res?.other_bills || 0} other bill${res?.other_bills === 1 ? '' : 's'} separately`,
       ]
-      if (res?.incomplete) parts.push(`${res.incomplete} skipped (no amount/due date)`)
+      if (res?.sent) parts.push(`${res.sent} message${res.sent === 1 ? '' : 's'} sent`)
       if (res?.failed) parts.push(`${res.failed} failed`)
+      if (res?.incomplete) parts.push(`${res.incomplete} skipped (no amount/due date)`)
+      if (res?.skipped) parts.push(res.skipped)
       toast(parts.join(' · '), res?.failed ? 'error' : 'success', 6000)
-      setForceResend(false)
       await loadSettings()
     } catch (error) {
-      toast(error.message || 'Could not send pending reminders', 'error')
+      toast(error.message || 'Could not send the digest', 'error')
     } finally {
       setSendingPending(false)
     }
@@ -631,50 +645,20 @@ export default function WhatsAppAlerts() {
               <span>Auto-mark paid from WhatsApp replies (AI)</span>
             </label>
             <div style={{ fontSize: 11.5, color: 'var(--rem-ink-soft)', marginTop: 2 }}>
-              Contact reminder message ko quote karke “paid” / “ho gaya” / “bhugtan kar diya” likhe,
-              to AI wahi reminder paid mark karega aur next due advance ho jayega.
+              Reply “1 paid” / “1,3 paid” on the pinned VI digest, or quote any other bill message and
+              reply “paid”. AI will mark those bills paid and advance their next due date.
             </div>
           </div>
 
-          <div className="form-row full">
-            <label>Send these alerts</label>
-            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', paddingTop: 2 }}>
-              {ALERT_OPTIONS.map(opt => (
-                <label key={opt.key} className="row-toggle">
-                  <input
-                    type="checkbox"
-                    checked={form.alerts.includes(opt.key)}
-                    onChange={() => toggleAlert(opt.key)}
-                  />
-                  <span className="switch"></span>
-                  <span>{opt.label}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <div className="form-row full">
-            <label>Message Template</label>
-            <textarea
-              rows={8}
-              value={form.template}
-              onChange={e => setForm(prev => ({ ...prev, template: e.target.value }))}
-              placeholder={defaultTemplate}
-              style={{ fontFamily: 'inherit', resize: 'vertical' }}
+          <div className="form-row">
+            <label>Daily VI Digest Time (IST)</label>
+            <input
+              type="time"
+              value={form.digest_time || '09:00'}
+              onChange={e => setForm(prev => ({ ...prev, digest_time: e.target.value }))}
             />
-            <div style={{ fontSize: 11.5, color: 'var(--rem-ink-soft)', marginTop: 4 }}>
-              Placeholders: <code>{'{title}'}</code> <code>{'{amount}'}</code> <code>{'{due_date}'}</code>{' '}
-              <code>{'{status}'}</code> <code>{'{category}'}</code> <code>{'{owner}'}</code> <code>{'{days_left}'}</code>
-            </div>
-          </div>
-
-          <div className="form-row full">
-            <label>Preview</label>
-            <div style={{
-              whiteSpace: 'pre-wrap', background: '#ecfdf5', border: '1px solid #a7f3d0',
-              borderRadius: 10, padding: '10px 12px', fontSize: 12.5, color: '#065f46', lineHeight: 1.6,
-            }}>
-              {preview || '—'}
+            <div style={{ fontSize: 11.5, color: 'var(--rem-ink-soft)' }}>
+              After this time the automatic numbered digest goes once per day.
             </div>
           </div>
         </div>
@@ -685,32 +669,22 @@ export default function WhatsAppAlerts() {
           alignItems: 'center', gap: 12, flexWrap: 'wrap',
         }}>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 13, color: '#1e3a8a' }}>Send today's pending reminders now</div>
+            <div style={{ fontWeight: 700, fontSize: 13, color: '#1e3a8a' }}>Send VI digest + other bills</div>
             <div style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
-              One message per pending reminder to every active number. Already sent today will be skipped,
-              and reminders with no amount or due date are left out.
+              VI bills go as ONE numbered message (1., 2., 3. …). Other bills are sent individually.
+              Pin the VI digest and reply “1 paid” or “1,3 paid”. Bills with no amount or due date are left out.
               {form.paused
                 ? ' Reminders are paused — resume above to send.'
                 : ' Manual send works even if automatic alerts are off.'}
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8 }}>
-            <label className="row-toggle" style={{ fontSize: 11.5 }} title="Also resend messages that already went out today">
-              <input
-                type="checkbox"
-                checked={forceResend}
-                onChange={e => setForceResend(e.target.checked)}
-                disabled={form.paused || !connected}
-              />
-              <span className="switch"></span>
-              <span>Resend already-sent today</span>
-            </label>
             <button
               className="rem-btn primary"
               onClick={handleSendPending}
               disabled={sendingPending || form.paused || !connected || !recipients.some(r => r.enabled)}
             >
-              {sendingPending ? 'Sending…' : 'Send All Pending Now'}
+              {sendingPending ? 'Sending…' : 'Send VI Digest + Others'}
             </button>
           </div>
         </div>
@@ -719,26 +693,48 @@ export default function WhatsAppAlerts() {
           <button className="rem-btn primary" disabled={saving} onClick={handleSave}>
             {saving ? 'Saving…' : 'Save WhatsApp Settings'}
           </button>
-          {defaultTemplate ? (
-            <button
-              className="rem-btn"
-              disabled={saving}
-              onClick={() => setForm(prev => ({ ...prev, template: defaultTemplate }))}
-            >
-              Reset Template
-            </button>
-          ) : null}
         </div>
+      </Card>
+
+      <Card title="VI Bill Digests" subtitle="Each row is one numbered VI-bill digest message sent to a number.">
+        {digests.length === 0 ? (
+          <div style={{ fontSize: 12.5, color: 'var(--rem-ink-soft)', padding: '8px 0' }}>
+            No VI digest sent yet. Use “Send VI Digest + Others” above.
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="rem-table">
+              <thead>
+                <tr>
+                  <th>Sent</th>
+                  <th>Number</th>
+                  <th>Bills</th>
+                  <th>Trigger</th>
+                </tr>
+              </thead>
+              <tbody>
+                {digests.map(d => (
+                  <tr key={d.id}>
+                    <td>{formatWhen(d.created_at)}</td>
+                    <td>{formatPhone(d.recipient_phone)}</td>
+                    <td>{d.item_count}</td>
+                    <td style={{ textTransform: 'capitalize' }}>{d.trigger}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
 
       <Card
         title="AI Paid Replies"
-        subtitle="Quoted WhatsApp replies that AI checked for 'paid' intent."
+        subtitle="Numbered VI replies and quoted bill replies that AI checked for 'paid' intent."
         right={<button className="rem-btn sm" onClick={loadReplies}>Refresh</button>}
       >
         {replies.length === 0 ? (
           <div style={{ fontSize: 12.5, color: 'var(--rem-ink-soft)', padding: '8px 0' }}>
-            No replies processed yet. Quote a reminder message and reply “paid” to test it.
+            No replies processed yet. Reply “1 paid” on the VI digest, or quote a bill message and reply “paid”.
           </div>
         ) : (
           <div className="table-wrap">

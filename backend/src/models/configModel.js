@@ -5,7 +5,7 @@ const CONFIG_ROW_ID = 1;
 const DEFAULT_CONFIG = {
   api_base_url: 'https://win-13itdvn82hk.tail703dea.ts.net/api',
   socket_url: 'https://win-13itdvn82hk.tail703dea.ts.net',
-  minimum_version: '1.0.0',
+  minimum_version: '0.0.0',
   update_url: '',
   announcement: null,
   feature_flags: {},

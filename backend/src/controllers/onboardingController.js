@@ -15,6 +15,9 @@ import {
   commitSignature,
 } from '../models/onboardingModel.js';
 import { presignSignatureUrl, presignPhotoUrl } from '../services/signatureMediaLink.js';
+import { createHrFormConsent } from '../models/hrFormModel.js';
+import { prepareHrFormSubmission, publicBaseUrl, readSubmissionPdf } from '../services/hrFormSubmission.js';
+import { verifySubmissionToken } from '../services/hrFormPdfLink.js';
 
 const BUCKET_NAME = 'worker-documents';
 
@@ -42,6 +45,7 @@ export const submitOnboarding = async (req, res) => {
       family,
       references,
       previous_organizations,
+      submission_id,
     } = req.body;
 
     // 1. Save personal details + education + family + references as JSONB
@@ -64,9 +68,76 @@ export const submitOnboarding = async (req, res) => {
     // 2. Mark onboarding as complete
     await markOnboardingComplete(workerId);
 
+    // 3. Prepare the frozen PDF + the "send it from your own email" details.
+    //    The form is already saved, so a share failure must not turn a
+    //    successful submission into an error.
+    let share = { error: 'Terms & conditions acceptance was not recorded', code: 'consent_missing' };
+    if (submission_id) {
+      share = await prepareHrFormSubmission({
+        workerId,
+        submissionId: submission_id,
+        apiBase: publicBaseUrl(req),
+      }).catch((e) => ({ error: String(e?.message || e), code: 'share_failed' }));
+    }
+
     return res.json({
       message: 'Onboarding completed successfully',
       success: true,
+      share_error: share.error || null,
+      pdf_link: share.pdf_link || null,
+      pdf_download_link: share.pdf_download_link || null,
+      pdf_filename: share.pdf_filename || null,
+      hr_mail_to: share.hr_mail_to || null,
+      mail_subject: share.mail_subject || null,
+      mail_body: share.mail_body || null,
+      employee_email: share.employee_email || null,
+      reference: share.reference || null,
+    });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+};
+
+// ---- Record Terms & Conditions acceptance ----
+//
+// Called from the HR form before submit. The row is the audit record HR can
+// point at later (who accepted which policy version, when, from where) and its
+// id is what makes the submission email idempotent.
+export const recordConsent = async (req, res) => {
+  try {
+    const workerId = req.user?.id;
+    if (!workerId) return res.status(401).json({ message: 'Not authenticated' });
+
+    const requested = Array.isArray(req.body?.policy_ids) ? req.body.policy_ids.map(String) : [];
+    const policies = await getActivePolicies();
+    const activeIds = policies.map((p) => String(p.id));
+    const acceptedIds = requested.filter((id) => activeIds.includes(id));
+
+    if (activeIds.length && acceptedIds.length !== activeIds.length) {
+      return res.status(400).json({
+        message: 'All active terms and conditions must be accepted before submitting.',
+      });
+    }
+
+    const worker = await getWorkerById(workerId);
+    if (!worker) return res.status(403).json({ message: 'Only volunteer accounts can submit this form.' });
+
+    const consent = await createHrFormConsent({
+      workerId,
+      workerEmail: worker.email || null,
+      googleEmail: null,
+      policyIds: acceptedIds,
+      policyTitles: policies
+        .filter((p) => acceptedIds.includes(String(p.id)))
+        .map((p) => p.title),
+      ip: req.ip || null,
+      userAgent: String(req.headers['user-agent'] || '').slice(0, 500) || null,
+    });
+
+    return res.status(201).json({
+      submission_id: consent.id,
+      accepted_at: consent.accepted_at,
+      policy_count: acceptedIds.length,
     });
   } catch (error) {
     return res.status(500).json({ message: error.message });
@@ -585,5 +656,37 @@ export const adminRemovePolicy = async (req, res) => {
     return res.json(result);
   } catch (error) {
     return res.status(500).json({ message: error.message });
+  }
+};
+
+// ---- Public: serve a submitted form PDF ----
+//
+// The link in the employee's email is opened by the HR mailbox, which has no
+// CRM session. Access is controlled by the HMAC token issued at submit, not by
+// a login. `?download=1` makes the browser save it instead of opening it.
+export const getHrFormPdf = async (req, res) => {
+  try {
+    const submissionId = String(req.params.submissionId || '');
+    if (!/^\d+$/.test(submissionId)) {
+      return res.status(400).send('Invalid submission reference');
+    }
+    if (!verifySubmissionToken(submissionId, req.query.token)) {
+      return res.status(403).send('This form link is not valid');
+    }
+
+    const pdf = await readSubmissionPdf({ submissionId });
+    if (!pdf) return res.status(404).send('Submission not found');
+
+    const download = String(req.query.download || '') === '1';
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `${download ? 'attachment' : 'inline'}; filename="onboarding-form-${submissionId}.pdf"`,
+    );
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.send(pdf);
+  } catch (error) {
+    console.error('[hr-form pdf]', error?.message || error);
+    return res.status(500).send('Could not generate the form');
   }
 };

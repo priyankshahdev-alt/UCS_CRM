@@ -144,6 +144,21 @@ import {
   validateTemporaryAccess,
 } from '../controllers/temporaryAccessController.js';
 import {
+  addWhatsAppAdminNumber,
+  createWhatsAppAdminSession,
+  deleteWhatsAppAdminNumber,
+  disconnectWhatsAppAdminSession,
+  editWhatsAppAdminNumber,
+  getWhatsAppAdminOverview,
+  getWhatsAppAdminQr,
+  getWhatsAppAdminSession,
+  listWhatsAppAdminCommands,
+  listWhatsAppAdminPending,
+  listWhatsAppAdminSessions,
+  saveWhatsAppAdminSettings,
+  startWhatsAppAdminSession,
+} from '../controllers/whatsappAdminController.js';
+import {
   listFollowUpLoans,
   listFollowUpLoanFroCandidates,
   previewFollowUpLoan,
@@ -375,6 +390,21 @@ router.get('/temporary-access/:id', getTemporaryAccess);
 router.post('/temporary-access', createTemporaryAccess);
 router.post('/temporary-access/:id/extend', extendTemporaryAccess);
 router.post('/temporary-access/:id/revoke', revokeTemporaryAccess);
+
+// ─── WhatsApp → temporary-assignment automation (admin-only) ────────────────
+router.get('/whatsapp-admin', getWhatsAppAdminOverview);
+router.post('/whatsapp-admin/settings', saveWhatsAppAdminSettings);
+router.post('/whatsapp-admin/numbers', addWhatsAppAdminNumber);
+router.patch('/whatsapp-admin/numbers/:id', editWhatsAppAdminNumber);
+router.delete('/whatsapp-admin/numbers/:id', deleteWhatsAppAdminNumber);
+router.get('/whatsapp-admin/commands', listWhatsAppAdminCommands);
+router.get('/whatsapp-admin/pending', listWhatsAppAdminPending);
+router.get('/whatsapp-admin/sessions', listWhatsAppAdminSessions);
+router.post('/whatsapp-admin/sessions', createWhatsAppAdminSession);
+router.get('/whatsapp-admin/sessions/:id', getWhatsAppAdminSession);
+router.get('/whatsapp-admin/sessions/:id/qr', getWhatsAppAdminQr);
+router.post('/whatsapp-admin/sessions/:id/start', startWhatsAppAdminSession);
+router.post('/whatsapp-admin/sessions/:id/disconnect', disconnectWhatsAppAdminSession);
 
 // ─── Follow-up / Callback Loans (admin-only visibility window) ──────────────
 // A station's open follow-up/callback leads are lent to another station's FRO

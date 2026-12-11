@@ -90,6 +90,13 @@ class RemoteConfigService {
     await _loadFromPrefs();
     // Refresh synchronously (bounded by timeout) so a stale cached base URL
     // (e.g. an old ngrok tunnel) cannot outlive a backend switch.
+    await refresh();
+  }
+
+  /// Re-fetches the remote config without changing local state on failure.
+  /// Used by the force-update screen so a stale cached minimum version can be
+  /// cleared as soon as the server has been corrected.
+  Future<void> refresh() async {
     try {
       await _fetch().timeout(_fetchTimeout);
     } catch (_) {}

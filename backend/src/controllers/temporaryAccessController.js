@@ -77,7 +77,7 @@ export function deriveStatus(row, now = Date.now()) {
 
 const ASSIGN_COLS = `id, ngo_id, station, working_fro_worker_id, granted_by_admin_id,
   scope_type, starts_at, expires_at, status, reason_code, reason_note,
-  allowed_count, allowed_offset,
+  allowed_count, allowed_offset, instructions, source,
   created_at, updated_at, revoked_at, revoked_by_admin_id, revocation_reason`;
 
 // The new tables carry NO FKs (mirroring work_as_sessions — admin ids span two
@@ -225,8 +225,10 @@ export async function createTemporaryAccess(req, res) {
     const {
       ngo_id, station, working_fro_worker_id, starts_at, expires_at,
       reason_code, reason_note, scope_type = 'STATION_ALL',
-      allowed_count,
+      allowed_count, instructions, source = 'panel',
     } = req.body || {};
+    const grantSource = source === 'whatsapp' ? 'whatsapp' : 'panel';
+    const grantInstructions = String(instructions || '').trim().slice(0, 2000) || null;
 
     // ── validation ──
     if (!ngo_id || !station || !working_fro_worker_id) {
@@ -412,15 +414,15 @@ export async function createTemporaryAccess(req, res) {
         `INSERT INTO temporary_data_assignments
            (ngo_id, station, working_fro_worker_id, granted_by_admin_id,
             scope_type, starts_at, expires_at, status, reason_code, reason_note,
-            allowed_count, allowed_offset)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            allowed_count, allowed_offset, instructions, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          RETURNING ${ASSIGN_COLS.split(',').map(c => c.trim()).join(', ')}`,
         [
           ngo_id, station, working_fro_worker_id, adminId,
           scope_type, start.toISOString(), expiry.toISOString(),
           start.getTime() > Date.now() ? 'SCHEDULED' : 'ACTIVE',
           reason_code, String(reason_note || '').trim() || null,
-          allowedCount, allowedOffset,
+          allowedCount, allowedOffset, grantInstructions, grantSource,
         ],
       );
       if (error) throw error;
@@ -434,6 +436,7 @@ export async function createTemporaryAccess(req, res) {
           station: row.station, ngo_id: row.ngo_id,
           working_fro_worker_id: row.working_fro_worker_id,
           scope_type: row.scope_type, starts_at: row.starts_at, expires_at: row.expires_at,
+          instructions: row.instructions, source: row.source,
         },
         reason: reason_code,
       });
@@ -513,15 +516,15 @@ export async function createTemporaryAccess(req, res) {
           `INSERT INTO temporary_data_assignments
              (ngo_id, station, working_fro_worker_id, granted_by_admin_id,
               scope_type, starts_at, expires_at, status, reason_code, reason_note,
-              allowed_count, allowed_offset)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+              allowed_count, allowed_offset, instructions, source)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
            RETURNING ${ASSIGN_COLS.split(',').map(c => c.trim()).join(', ')}`,
           [
             ngo_id, station, working_fro_worker_id, adminId,
             scope_type, start.toISOString(), expiry.toISOString(),
             start.getTime() > Date.now() ? 'SCHEDULED' : 'ACTIVE',
             reason_code, String(reason_note || '').trim() || null,
-            allowedCount, allowedOffset,
+            allowedCount, allowedOffset, grantInstructions, grantSource,
           ],
         );
         if (retryErr) throw retryErr;
@@ -535,6 +538,7 @@ export async function createTemporaryAccess(req, res) {
             station: row.station, ngo_id: row.ngo_id,
             working_fro_worker_id: row.working_fro_worker_id,
             scope_type: row.scope_type, starts_at: row.starts_at, expires_at: row.expires_at,
+          instructions: row.instructions, source: row.source,
           },
           reason: reason_code,
         });

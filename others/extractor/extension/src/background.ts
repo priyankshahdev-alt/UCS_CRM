@@ -1416,21 +1416,21 @@ async function startAutoRun(input: {
       const url = typeof raw?.url === 'string' ? raw.url : '';
       const label = typeof raw?.label === 'string' ? raw.label : '';
       const site = isAutoSite(raw?.site) ? raw.site : input.site;
-      if (!/^https?:\/\//i.test(url)) {
-        errors.push(`Skipped "${label.slice(0, 40)}": not an http(s) URL.`);
-        continue;
-      }
+      const valid = /^https?:\/\//i.test(url);
+      if (!valid) errors.push(`Skipped "${label.slice(0, 40)}": not an http(s) URL.`);
+      // Keep one job per position even when the URL is bad, so the CRM's job
+      // rows (position 0..n) always line up with what runs here.
       jobs.push({
         id: crypto.randomUUID(),
         site,
         label: label.slice(0, 120),
         url,
-        status: 'pending',
+        status: valid ? 'pending' : 'failed',
         rows: 0,
         phones: 0,
         duplicates: 0,
         batchIds: [],
-        error: null,
+        error: valid ? null : 'Not an http(s) URL.',
         startedAt: null,
         finishedAt: null
       });

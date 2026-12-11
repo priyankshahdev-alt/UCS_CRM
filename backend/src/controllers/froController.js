@@ -5752,6 +5752,7 @@ export const getMyStations = async (req, res) => {
               temp_expires_at: p.expires_at,
               temp_allowed_count: p.allowed_count,
               temp_allowed_offset: p.allowed_offset,
+              temp_instructions: p.instructions || null,
             });
           }
           mapped.sort((a, b) => String(a.station).localeCompare(String(b.station)));

@@ -201,7 +201,7 @@ class _LoginPageState extends State<LoginPage>
                     ),
                     const SizedBox(height: 24),
                     Text(
-                      'UCS Attendance',
+                      'ActiTrack',
                       style: GoogleFonts.hankenGrotesk(
                         fontSize: 26,
                         fontWeight: FontWeight.w700,

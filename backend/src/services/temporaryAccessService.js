@@ -54,7 +54,7 @@ export async function getActiveGrants(workerId) {
     try {
       const { rows: dbRows, error } = await db._pool.query(
         `SELECT id, ngo_id, station, scope_type, starts_at, expires_at, status,
-            allowed_count, allowed_offset, allowed_assignment_ids
+            allowed_count, allowed_offset, allowed_assignment_ids, instructions, source
            FROM temporary_data_assignments
           WHERE working_fro_worker_id = $1
             AND status IN ('SCHEDULED', 'ACTIVE')`,

@@ -6,6 +6,8 @@ import {
   uploadDocument,
   getPolicies,
   getProfileForPrint,
+  getHrFormPdf,
+  recordConsent,
   adminGetPolicies,
   adminAddPolicy,
   adminEditPolicy,
@@ -27,6 +29,10 @@ router.post('/upload-photo', authenticate, uploadPhoto);
 router.post('/upload-document', authenticate, uploadDocument);
 router.get('/policies', authenticate, getPolicies);
 router.get('/print-profile', authenticate, getProfileForPrint);
+// Public: the signed-form PDF link placed in the employee's email.
+router.get('/form-pdf/:submissionId', getHrFormPdf);
+// HR form: records acceptance of the active policies before submit.
+router.post('/consent', authenticate, recordConsent);
 
 // Admin routes for policies management
 const adminAuth = authenticateRole('super_admin', 'admin', 'hr');

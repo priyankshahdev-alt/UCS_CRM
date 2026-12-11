@@ -66,6 +66,32 @@ const STATEMENTS = [
    )`,
   `CREATE INDEX IF NOT EXISTS idx_reminder_wa_inbound_created
      ON reminder_whatsapp_inbound (created_at DESC)`,
+  // One row per recipient per sent digest. The items table is the serial-number
+  // snapshot: a later "1 paid" reply resolves position 1 to this exact reminder.
+  `CREATE TABLE IF NOT EXISTS reminder_whatsapp_digests (
+     id              BIGSERIAL PRIMARY KEY,
+     session_id      TEXT,
+     recipient_phone TEXT NOT NULL,
+     chat_id         TEXT,
+     wa_message_id   TEXT,
+     sent_date       DATE NOT NULL DEFAULT CURRENT_DATE,
+     trigger         TEXT NOT NULL DEFAULT 'manual',
+     item_count      INTEGER NOT NULL DEFAULT 0,
+     message_text    TEXT,
+     created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+   )`,
+  `CREATE INDEX IF NOT EXISTS idx_reminder_wa_digests_phone
+     ON reminder_whatsapp_digests (recipient_phone, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_reminder_wa_digests_message
+     ON reminder_whatsapp_digests (wa_message_id)
+     WHERE wa_message_id IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS reminder_whatsapp_digest_items (
+     digest_id       BIGINT NOT NULL REFERENCES reminder_whatsapp_digests(id) ON DELETE CASCADE,
+     position        INTEGER NOT NULL,
+     reminder_id     BIGINT NOT NULL REFERENCES reminders(id) ON DELETE CASCADE,
+     paid_marked_at  TIMESTAMPTZ,
+     PRIMARY KEY (digest_id, position)
+   )`,
   `CREATE INDEX IF NOT EXISTS idx_reminder_wa_deliveries_pending
      ON reminder_whatsapp_deliveries (created_at)
      WHERE sent_at IS NULL`,

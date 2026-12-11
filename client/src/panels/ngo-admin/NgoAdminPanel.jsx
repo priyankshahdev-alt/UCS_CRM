@@ -26,10 +26,12 @@ const NgoAttendance = lazy(() => import('./pages/Attendance'))
 const SearchResults = lazy(() => import('./pages/SearchResults'))
 const TechnicalTickets = lazy(() => import('../../components/TechnicalTickets'))
 const StationWhatsApp = lazy(() => import('../fro/pages/StationWhatsApp'))
+const WhatsAppAdminAutomation = lazy(() => import('./pages/WhatsAppAdminAutomation'))
 
 const NAV = [
   { id: 'dashboard', path: '/ngo-admin/dashboard', label: 'Dashboard', icon: 'dashboard' },
   { id: 'station-mgmt', path: '/ngo-admin/station-mgmt', label: 'Stations & FROs', icon: 'station' },
+  { id: 'wa-admin', path: '/ngo-admin/wa-admin', label: 'WA Admin', icon: 'chat' },
   { id: 'reactivation-plan', path: '/ngo-admin/reactivation-plan', label: 'Reactivation Plan', icon: 'monthly' },
   { id: 'leads-hub', path: '/ngo-admin/leads-hub', label: 'Leads Hub', icon: 'leads' },
 
@@ -56,7 +58,7 @@ const ICONS = {
 }
 
 // Flat sidebar order.
-const SIDEBAR_ITEMS = ['dashboard', 'station-mgmt', 'reactivation-plan', 'leads-hub', 'my-tickets', 'chat']
+const SIDEBAR_ITEMS = ['dashboard', 'station-mgmt', 'wa-admin', 'reactivation-plan', 'leads-hub', 'my-tickets', 'chat']
 
 const MAX_DROPDOWN = 4
 
@@ -582,6 +584,7 @@ return (
             <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="station-mgmt" element={<StationManagement />} />
+        <Route path="wa-admin" element={<WhatsAppAdminAutomation />} />
         <Route path="reactivation-plan" element={<ReactivationMaster />} />
 <Route path="leads-hub" element={<WhatsAppReplyLeads />} />
         {/* Old bookmark: the same screen used to live at /wa-reply-leads. */}

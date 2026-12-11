@@ -23,6 +23,7 @@ import {
   notifyReminderAlert,
   sweepReminderWhatsApp,
 } from './reminderWhatsAppService.js';
+import { maybeSendDailyDigest } from './reminderWhatsAppDigestService.js';
 import { processReminderWhatsAppReplies } from './reminderWhatsAppReplyService.js';
 
 const cronJobs = [];
@@ -123,8 +124,8 @@ export async function runReminderAlertCycle() {
     const todayKey = dateKey();
     const today = new Date();
 
-    // Load the WhatsApp alert config once per cycle. A missing/disabled config
-    // simply skips the channel; the FCM/in-app path above is unaffected.
+    // Non-VI bills keep their individual alerts. VI bills are grouped into the
+    // daily numbered digest instead.
     let whatsappContext = null;
     const getWhatsAppContext = async () => {
       if (whatsappContext) return whatsappContext;
@@ -162,19 +163,24 @@ export async function runReminderAlertCycle() {
 
       await pushToDevices(title, body, alertType, r.id);
 
-      // Bill Reminder → WhatsApp (OpenWA/Baileys). Best-effort: a WhatsApp
-      // outage must not stop the remaining reminders or the FCM path.
-      try {
-        const context = await getWhatsAppContext();
-        if (context.config?.enabled && !context.config?.paused && context.recipients.length) {
-          await notifyReminderAlert(r, alertType, context);
+      if (String(r.category || '').toUpperCase() !== 'VI_BILL') {
+        try {
+          const context = await getWhatsAppContext();
+          if (context.config?.enabled && !context.config?.paused && context.recipients.length) {
+            await notifyReminderAlert(r, alertType, context);
+          }
+        } catch (error) {
+          console.error('Reminder WhatsApp alert error:', error?.message || error);
         }
-      } catch (error) {
-        console.error('Reminder WhatsApp alert error:', error?.message || error);
       }
     }
 
-    // Retry any WhatsApp delivery that failed earlier today.
+    // VI bills: one numbered digest per day at the configured time.
+    await maybeSendDailyDigest().catch((error) => {
+      console.error('Reminder WhatsApp digest error:', error?.message || error);
+    });
+
+    // Retry any legacy WhatsApp delivery that failed earlier today.
     await sweepReminderWhatsApp().catch((error) => {
       console.error('Reminder WhatsApp sweep error:', error?.message || error);
     });

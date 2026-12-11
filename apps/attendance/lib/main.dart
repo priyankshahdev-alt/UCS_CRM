@@ -14,6 +14,7 @@ import 'widgets/app_toast.dart';
 import 'services/backend_switcher.dart';
 import 'services/api_service.dart';
 import 'services/notification_service.dart';
+import 'services/punch_sync_service.dart';
 import 'services/remote_config_service.dart';
 import 'pages/login_page.dart';
 import 'pages/onboarding_page.dart';
@@ -26,6 +27,8 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await BackendSwitcher.load();
   await RemoteConfigService.instance.init();
+  await PunchSyncService.initializeBackgroundTasks();
+  await PunchSyncService.schedulePeriodicSync();
   try {
     await Firebase.initializeApp();
     firebaseInitialized = true;
@@ -231,7 +234,7 @@ class UfsAttendApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: navigatorKey,
-      title: 'UCS Attend',
+      title: 'ActiTrack',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -625,7 +628,11 @@ class _AuthGateState extends State<AuthGate> {
   @override
   Widget build(BuildContext context) {
     if (_forceUpdate) {
-      return const ForceUpdatePage();
+      return ForceUpdatePage(
+        onContinue: () {
+          if (mounted) setState(() => _forceUpdate = false);
+        },
+      );
     }
     if (_loggedIn == null) {
       return const SplashPage();
@@ -770,11 +777,20 @@ class _AnnouncementBanner extends StatelessWidget {
   }
 }
 
-class ForceUpdatePage extends StatelessWidget {
-  const ForceUpdatePage({super.key});
+class ForceUpdatePage extends StatefulWidget {
+  final VoidCallback? onContinue;
 
+  const ForceUpdatePage({super.key, this.onContinue});
+
+  @override
+  State<ForceUpdatePage> createState() => _ForceUpdatePageState();
+}
+
+class _ForceUpdatePageState extends State<ForceUpdatePage> {
   static const String _playStoreUrl =
-      'https://play.google.com/store/apps/details?id=com.ucs.attendance';
+      'https://play.google.com/store/apps/details?id=com.actitrack.acticos';
+
+  bool _checking = false;
 
   @override
   Widget build(BuildContext context) {
@@ -805,7 +821,7 @@ class ForceUpdatePage extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'A new version (${cfg.minimumVersion}) of UCS Attend is available. Please update to continue.',
+                  'A new version (${cfg.minimumVersion}) of ActiTrack is available. Please update to continue.',
                   textAlign: TextAlign.center,
                   style: GoogleFonts.manrope(
                     fontSize: 14,
@@ -817,12 +833,26 @@ class ForceUpdatePage extends StatelessWidget {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton(
-                    onPressed: _openStore,
+                    onPressed: _checking ? null : _openStore,
                     style: FilledButton.styleFrom(
                       backgroundColor: const Color(0xFF4A78E0),
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     child: const Text('Update Now'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton(
+                    onPressed: _checking ? null : _checkAgain,
+                    child: _checking
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Already updated? Check again'),
                   ),
                 ),
               ],
@@ -831,6 +861,34 @@ class ForceUpdatePage extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _checkAgain() async {
+    setState(() => _checking = true);
+    try {
+      await RemoteConfigService.instance.refresh();
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      if (!RemoteConfigService.instance.isBelowMinimum(info.version)) {
+        widget.onContinue?.call();
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Still on an older version. Please update the app.'),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not reach the server. Please try again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   Future<void> _openStore() async {

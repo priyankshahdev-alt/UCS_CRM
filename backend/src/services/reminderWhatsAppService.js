@@ -20,6 +20,7 @@ const SETTINGS = {
   sessionId: 'bill_reminder_wa_session_id',
   alerts: 'bill_reminder_wa_alerts',
   template: 'bill_reminder_wa_template',
+  digestTime: 'bill_reminder_wa_digest_time',
 };
 
 const ALLOWED_ALERTS = ['OVERDUE', 'DUE_TODAY', 'DUE_SOON'];
@@ -154,6 +155,7 @@ export async function getReminderWhatsAppConfig({ fresh = false } = {}) {
     session_id: (stored.get(SETTINGS.sessionId) || '').trim(),
     alerts: parseAlertTypes(rawAlerts === undefined || rawAlerts === '' ? DEFAULT_ALERTS : rawAlerts),
     template: (stored.get(SETTINGS.template) || '').trim() || DEFAULT_TEMPLATE,
+    digest_time: (stored.get(SETTINGS.digestTime) || '').trim() || '09:00',
   };
   configCache = config;
   configAt = Date.now();
@@ -175,6 +177,10 @@ export async function saveReminderWhatsAppConfig(patch = {}) {
   if (patch.template !== undefined) {
     const template = String(patch.template || '').trim();
     entries.push([SETTINGS.template, template === DEFAULT_TEMPLATE ? '' : template]);
+  }
+  if (patch.digest_time !== undefined) {
+    const time = String(patch.digest_time || '').trim() || '09:00';
+    entries.push([SETTINGS.digestTime, time]);
   }
 
   for (const [key, value] of entries) {
@@ -406,7 +412,7 @@ function reminderAlertType(reminder, threshold, today = new Date()) {
   return 'UPCOMING';
 }
 
-function isPaidByTenant(reminder) {
+export function isPaidByTenant(reminder) {
   return /paid by tenant/i.test(reminder?.due_date_display || '')
     || /paid by tenant/i.test(reminder?.renewal_date_display || '')
     || /paid by tenant/i.test(reminder?.notes || '')
@@ -492,6 +498,21 @@ export async function sendChatText({ sessionId, chatId, text }) {
   return gatewaySendText(sessionId, chatId, text);
 }
 
+// Single-message batch: the gateway's bulk worker calls the engine directly, so
+// it skips the humanising "typing…" pause that delays interactive replies by up
+// to 5 s. The route answers 202 immediately.
+export async function sendChatTextFast({ sessionId, chatId, text }) {
+  if (!sessionId) throw new Error('Connect a WhatsApp number first.');
+  if (!chatId) throw new Error('Missing WhatsApp chat id');
+  return gatewayRequest(`/sessions/${encodeURIComponent(sessionId)}/messages/send-bulk`, {
+    method: 'POST',
+    body: {
+      messages: [{ chatId, type: 'text', content: { text } }],
+      options: { delayBetweenMessages: 1000, randomizeDelay: false, stopOnError: true },
+    },
+  });
+}
+
 export async function notifyReminderAlert(reminder, alertType, context = {}) {
   const config = context.config || await getReminderWhatsAppConfig();
   const manual = Boolean(context.manual);
@@ -508,6 +529,22 @@ export async function notifyReminderAlert(reminder, alertType, context = {}) {
   const results = [];
 
   for (const recipient of recipients) {
+    // One WhatsApp message per reminder per number per day, regardless of which
+    // alert type (manual DAILY vs automatic OVERDUE) asked for it first.
+    const existing = await db._pool.query(
+      `SELECT 1 FROM reminder_whatsapp_deliveries
+        WHERE reminder_id = $1
+          AND phone = $2
+          AND sent_date = COALESCE($3::date, CURRENT_DATE)
+          AND status IN ('pending', 'sent')
+        LIMIT 1`,
+      [reminder.id, recipient.phone, sentDate],
+    ).catch(() => ({ rows: [] }));
+    if (existing.rows.length) {
+      results.push({ phone: recipient.phone, skipped: 'already sent today' });
+      continue;
+    }
+
     const deliveryId = await claimDelivery({
       reminderId: reminder.id,
       alertType,
@@ -630,9 +667,9 @@ export async function sendTestReminderWhatsApp({ phones, text } = {}) {
   const istTime = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
   const body = String(text || '').trim() || [
     '✅ Bill Reminder WhatsApp test',
-    'CRM se ye test message hai.',
+    'This is a test message from the CRM.',
     `Time: ${istTime}`,
-    'Due / overdue reminders isi number par aayenge.',
+    'Due and overdue reminders will arrive on this number.',
   ].join('\n');
 
   const results = [];

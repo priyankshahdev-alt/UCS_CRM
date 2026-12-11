@@ -216,7 +216,7 @@ export default function TemporaryAccess() {
             <table className="ta-table">
               <thead>
                 <tr>
-                  {['Station', 'Permanent FRO (owner)', 'Working FRO (temporary)', 'Scope', 'Granted by', 'Starts', 'Expires', 'Status', 'Reason', 'Actions'].map(h => (
+                  {['Station', 'Permanent FRO (owner)', 'Working FRO (temporary)', 'Scope', 'Task', 'Granted by', 'Starts', 'Expires', 'Status', 'Reason', 'Actions'].map(h => (
                     <th key={h}>{h}</th>
                   ))}
                 </tr>
@@ -246,6 +246,9 @@ export default function TemporaryAccess() {
                         </div>
                       </td>
                       <td><span className="ta-chip ta-chip--scope">{scopeLabel(r.scope_type)}</span></td>
+                      <td style={{ fontSize: 12, maxWidth: 220 }} title={r.instructions || ''}>
+                        {r.instructions || '—'}
+                      </td>
                       <td style={{ fontSize: 12.5 }}>{r.granted_by_name || '—'}</td>
                       <td className="ta-time">{fmtIst(r.starts_at)}</td>
                       <td className="ta-time">
@@ -300,6 +303,7 @@ export default function TemporaryAccess() {
                   <div className="ta-mobile-card__row"><span className="ta-mobile-card__label">Starts</span><span className="ta-mobile-card__value">{fmtIst(r.starts_at)}</span></div>
                   <div className="ta-mobile-card__row"><span className="ta-mobile-card__label">Expires</span><span className="ta-mobile-card__value">{fmtIst(r.expires_at)}{soon ? ' âš ' : ''}</span></div>
                   <div className="ta-mobile-card__row"><span className="ta-mobile-card__label">Reason</span><span className="ta-mobile-card__value">{String(r.reason_code || '').replace(/_/g, ' ').toLowerCase()}</span></div>
+                  {r.instructions && <div className="ta-mobile-card__row"><span className="ta-mobile-card__label">Task</span><span className="ta-mobile-card__value">{r.instructions}</span></div>}
                   <div className="ta-mobile-card__actions">
                     <button className="ta-btn-icon" title="Audit" onClick={() => openAudit(r)}><History size={13} /></button>
                     {(r.computed_status === 'ACTIVE' || r.computed_status === 'SCHEDULED') && (

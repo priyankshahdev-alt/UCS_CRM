@@ -148,4 +148,53 @@ export function setHideOldDonorsSchedule(body) {
   return apiPut('/ngo-admin/hide-old-donors/schedule', body)
 }
 
+// ─── WhatsApp → temporary-assignment automation ─────────────────────────────
+export function getWhatsAppAdminOverview() {
+  return apiGet('/ngo-admin/whatsapp-admin')
+}
+
+export function saveWhatsAppAdminSettings(body) {
+  return apiPost('/ngo-admin/whatsapp-admin/settings', body)
+}
+
+export function listWhatsAppAdminCommands(limit = 50) {
+  return apiGet(`/ngo-admin/whatsapp-admin/commands?limit=${encodeURIComponent(limit)}`)
+}
+
+export function listWhatsAppAdminSessions() {
+  return apiGet('/ngo-admin/whatsapp-admin/sessions')
+}
+
+export function createWhatsAppAdminSession(name = 'NGO Admin Bot') {
+  return apiPost('/ngo-admin/whatsapp-admin/sessions', { name })
+}
+
+export function getWhatsAppAdminSession(id) {
+  return apiGet(`/ngo-admin/whatsapp-admin/sessions/${encodeURIComponent(id)}`)
+}
+
+export function getWhatsAppAdminQr(id) {
+  return apiGet(`/ngo-admin/whatsapp-admin/sessions/${encodeURIComponent(id)}/qr`)
+}
+
+export function startWhatsAppAdminSession(id) {
+  return apiPost(`/ngo-admin/whatsapp-admin/sessions/${encodeURIComponent(id)}/start`, {})
+}
+
+export function disconnectWhatsAppAdminSession(id) {
+  return apiPost(`/ngo-admin/whatsapp-admin/sessions/${encodeURIComponent(id)}/disconnect`, {})
+}
+
+export function addWhatsAppAdminNumber(body) {
+  return apiPost('/ngo-admin/whatsapp-admin/numbers', body)
+}
+
+export function updateWhatsAppAdminNumber(id, body) {
+  return apiPatch(`/ngo-admin/whatsapp-admin/numbers/${encodeURIComponent(id)}`, body)
+}
+
+export function deleteWhatsAppAdminNumber(id) {
+  return apiDelete(`/ngo-admin/whatsapp-admin/numbers/${encodeURIComponent(id)}`)
+}
+
 export { setSession, clearSession, getToken, getUser } from '../../../api/auth'

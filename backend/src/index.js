@@ -154,6 +154,7 @@ import { ensureHighTierCollectionSnapshot } from './bootstrap/ensureHighTierColl
 import { ensureMeetingSchema } from './bootstrap/ensureMeetingSchema.js';
 import { ensureReminderPushSchema } from './bootstrap/ensureReminderPushSchema.js';
 import { ensureReminderWhatsAppSchema } from './bootstrap/ensureReminderWhatsAppSchema.js';
+import { ensureWhatsAppAdminSchema } from './bootstrap/ensureWhatsAppAdminSchema.js';
 import { ensureReminderPaymentSchema } from './bootstrap/ensureReminderPaymentSchema.js';
 import { ensureChatSchema } from './bootstrap/ensureChatSchema.js';
 import { ensureSimInventorySchema } from './bootstrap/ensureSimInventorySchema.js';
@@ -165,6 +166,8 @@ import { ensureBusinessFinderSchema } from './bootstrap/ensureBusinessFinderSche
 import { ensureExtractorSchema } from './bootstrap/ensureExtractorSchema.js';
 import { startExtractorAiWorker } from './extractor/aiWorker.js';
 import { ensureSignatureSchema } from './bootstrap/ensureSignatureSchema.js';
+import { ensureHrFormSchema } from './bootstrap/ensureHrFormSchema.js';
+import { seedVolunteerPolicies } from './bootstrap/seedVolunteerPolicies.js';
 import { ensureDocumentsSchema } from './bootstrap/ensureDocumentsSchema.js';
 import { ensureLeadsRecruiterFkSchema } from './bootstrap/ensureLeadsRecruiterFkSchema.js';
 import { ensureSsLeadAiSchema } from './bootstrap/ensureSsLeadAiSchema.js';
@@ -1481,10 +1484,13 @@ await ensureBugsSchema().catch(e => console.error('ensureBugsSchema failed:', e?
     startExtractorAiWorker();
     await ensureReminderPushSchema().catch(e => console.error('ensureReminderPushSchema failed:', e?.message || e));
     await ensureReminderWhatsAppSchema().catch(e => console.error('ensureReminderWhatsAppSchema failed:', e?.message || e));
+    await ensureWhatsAppAdminSchema().catch(e => console.error('ensureWhatsAppAdminSchema failed:', e?.message || e));
     await ensureReminderPaymentSchema().catch(e => console.error('ensureReminderPaymentSchema failed:', e?.message || e));
     await ensureChatSchema().catch(e => console.error('ensureChatSchema failed:', e?.message || e));
     await ensureSimInventorySchema().catch(e => console.error('ensureSimInventorySchema failed:', e?.message || e));
     await ensureSignatureSchema().catch(e => console.error('ensureSignatureSchema failed:', e?.message || e));
+    await ensureHrFormSchema().catch(e => console.error('ensureHrFormSchema failed:', e?.message || e));
+    await seedVolunteerPolicies().catch(e => console.error('seedVolunteerPolicies failed:', e?.message || e));
     await ensureDocumentsSchema().catch(e => console.error('ensureDocumentsSchema failed:', e?.message || e));
     await ensureLeadsRecruiterFkSchema().catch(e => console.error('ensureLeadsRecruiterFkSchema failed:', e?.message || e));
 await ensureSsLeadAiSchema().catch(e => console.error('ensureSsLeadAiSchema failed:', e?.message || e));
@@ -1552,6 +1558,7 @@ await ensureMonthlyAllocationSchema().catch(e => console.error('ensureMonthlyAll
     import('./services/froAutoLogoutScheduler.js');
     import('./services/dbHealthWatchdog.js');
     import('./services/reminderNotificationScheduler.js').then((m) => m.startReminderNotificationScheduler?.());
+    import('./services/whatsappAdminAutomationService.js').then((m) => m.startWhatsAppAdminAutomation?.());
     import('./services/froMonthlyRollover.js').then((m) => m.start?.());
     import('./services/froIdleReconcileScheduler.js').then((m) => m.start?.());
     // Daily time window for the Hide Old Donors switch — hides at HH:MM and

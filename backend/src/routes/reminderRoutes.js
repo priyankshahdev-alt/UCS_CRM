@@ -28,6 +28,7 @@ import {
   editReminderWhatsAppRecipient,
   getReminderWhatsAppSettings,
   listReminderWhatsAppDeliveries,
+  listReminderWhatsAppDigests,
   listReminderWhatsAppReplies,
   removeReminderWhatsAppRecipient,
   saveReminderWhatsAppSettings,
@@ -50,6 +51,7 @@ router.get('/settings', ANY_AUTH, getReminderSettings);
 router.get('/whatsapp', ...WA_ADMIN, getReminderWhatsAppSettings);
 router.get('/whatsapp/deliveries', ...WA_ADMIN, listReminderWhatsAppDeliveries);
 router.get('/whatsapp/replies', ...WA_ADMIN, listReminderWhatsAppReplies);
+router.get('/whatsapp/digests', ...WA_ADMIN, listReminderWhatsAppDigests);
 router.post('/whatsapp/settings', ...WA_ADMIN, saveReminderWhatsAppSettings);
 router.post('/whatsapp/recipients', ...WA_ADMIN, addReminderWhatsAppRecipient);
 router.post('/whatsapp/test', ...WA_ADMIN, sendReminderWhatsAppTest);

@@ -9,11 +9,12 @@ import 'package:intl/intl.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:liquid_pull_to_refresh/liquid_pull_to_refresh.dart';
-import '../services/api_exception.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import '../services/api_service.dart';
 import '../services/location_service.dart';
 import '../services/notification_service.dart';
 import '../services/offline_punch_queue.dart';
+import '../services/punch_sync_service.dart';
 import '../services/realtime_service.dart';
 import '../services/remote_config_service.dart';
 import '../widgets/skeleton_loader.dart';
@@ -58,6 +59,9 @@ class _HomePageState extends State<HomePage>
   String _workerRole = '';
   String _workerDepartment = '';
   int _pendingPunchCount = 0;
+  bool _syncingPunches = false;
+  bool _syncInProgress = false;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   // Frontend-only streak indicator: consecutive working days marked late.
   int _lateStreakDays = 0;
   DateTime? _lastStreakFetch;
@@ -134,6 +138,12 @@ class _HomePageState extends State<HomePage>
     _syncPendingPunches();
     _probeBackend();
     NotificationService().addListener(_onPushNotification);
+    _connectivitySub = Connectivity().onConnectivityChanged.listen((results) {
+      if (results.contains(ConnectivityResult.none)) return;
+      _syncPendingPunches();
+    });
+    PunchSyncService.scheduleOneOffSync();
+    _showPendingSyncNotice();
   }
 
   @override
@@ -142,6 +152,8 @@ class _HomePageState extends State<HomePage>
       _fetchStatus();
       _syncPendingPunches();
       _refreshNotifications();
+      PunchSyncService.scheduleOneOffSync();
+      _showPendingSyncNotice();
     }
   }
 
@@ -162,6 +174,7 @@ class _HomePageState extends State<HomePage>
     NotificationService().removeListener(_onPushNotification);
     _dismissBackendToast();
     _refreshTimer?.cancel();
+    _connectivitySub?.cancel();
     _scrollController.dispose();
     _pulseCtrl.dispose();
     _bellCtrl.dispose();
@@ -197,6 +210,7 @@ class _HomePageState extends State<HomePage>
           worker?['designation']?.toString() ??
           '';
       _workerDepartment = worker?['department']?.toString() ?? '';
+      _updatePendingBadge();
       final isAdmin =
           (worker?['role']?.toString().toLowerCase() == 'admin' ||
           worker?['department']?.toString().toLowerCase() == 'ngo admin');
@@ -333,8 +347,10 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _updatePendingBadge() async {
-    final count = await OfflinePunchQueue.pendingCount();
-    if (mounted) setState(() => _pendingPunchCount = count);
+    final count = await OfflinePunchQueue.pendingCount(workerId: _workerId);
+    if (mounted && count != _pendingPunchCount) {
+      setState(() => _pendingPunchCount = count);
+    }
   }
 
   // Counts the latest run of working days that are all marked "late".
@@ -522,81 +538,48 @@ class _HomePageState extends State<HomePage>
   }
 
   Future<void> _syncPendingPunches() async {
-    final online = await ApiService.checkConnectivity();
-    if (!online) return;
-    final syncing = await OfflinePunchQueue.isSyncing();
-    if (syncing) return;
-    // Without an identity we cannot tell whose punch we would be replaying —
-    // never post another account's queued punch with this session's token.
-    var workerId = _workerId;
-    if (workerId.isEmpty) {
-      final worker = await ApiService.getWorkerData();
-      workerId = worker?['id']?.toString() ?? '';
-    }
-    if (workerId.isEmpty) return;
-    await OfflinePunchQueue.setSyncing(true);
-    String? rejected;
-    bool syncedAny = false;
+    if (_syncInProgress) return;
+    _syncInProgress = true;
     try {
-      final pending = await OfflinePunchQueue.getPending(workerId: workerId);
-      for (final record in pending) {
-        try {
-          // Replay with the time the punch actually happened — the server
-          // stamps the record (and picks the day) from this, not from the sync
-          // moment.
-          final punchTime = DateTime.tryParse(
-            record['timestamp']?.toString() ?? '',
-          );
-          if (record['action'] == 'punch_in') {
-            await ApiService.punchIn(
-              record['code'] ?? '',
-              (record['latitude'] as num).toDouble(),
-              (record['longitude'] as num).toDouble(),
-              punchMethod: record['punch_method'] as String?,
-              punchTime: punchTime,
-            );
-          } else if (record['action'] == 'punch_out') {
-            await ApiService.punchOut(
-              (record['latitude'] as num).toDouble(),
-              (record['longitude'] as num).toDouble(),
-              punchMethod: record['punch_method'] as String?,
-              punchTime: punchTime,
-            );
-          }
-          await OfflinePunchQueue.remove(record['local_id'] as String);
-          syncedAny = true;
-        } on ApiException catch (e) {
-          if (e.kind != ApiErrorKind.business) {
-            // Transient — leave it queued and retry on the next pass.
-            break;
-          }
-          // The server rejected this punch outright ("Already punched in
-          // today", "Outside range"). Retrying it forever would wedge every
-          // punch queued behind it, so drop it and tell the worker instead.
-          await OfflinePunchQueue.remove(record['local_id'] as String);
-          rejected = e.message;
-        } catch (_) {
-          // Unrecognised failure — treat as transient rather than risk
-          // discarding a punch that may still be valid.
-          break;
-        }
+      final result = await PunchSyncService.syncPending(workerId: _workerId);
+      if (!mounted) return;
+      await _updatePendingBadge();
+      if (!mounted) return;
+      // Pull the server's version of today's record so the screen shows the
+      // real punch times instead of the locally guessed ones.
+      if (result.syncedAny) {
+        await _fetchStatus();
+      }
+      if (result.rejectedMessage != null) {
+        AppToast.error(
+          'A queued punch was rejected',
+          description: result.rejectedMessage,
+          duration: const Duration(seconds: 5),
+        );
       }
     } finally {
-      await OfflinePunchQueue.setSyncing(false);
-      await _updatePendingBadge();
+      _syncInProgress = false;
     }
-    // Pull the server's version of today's record so the screen shows the real
-    // punch times instead of the locally guessed ones.
-    if (syncedAny) {
-      await _fetchStatus();
+  }
+
+  Future<void> _manualSyncNow() async {
+    if (_syncingPunches || _syncInProgress) return;
+    setState(() => _syncingPunches = true);
+    try {
+      await _syncPendingPunches();
+    } finally {
+      if (mounted) setState(() => _syncingPunches = false);
     }
-    if (rejected != null && mounted) {
-      AppToast.error(
-        'A queued punch was rejected',
-        description: '$rejected',
-        duration: const Duration(seconds: 5),
-      );
-    }
+  }
+
+  Future<void> _showPendingSyncNotice() async {
+    final notice = await PunchSyncService.takeNotice();
+    if (!mounted || notice == null || notice.isEmpty) return;
+    AppToast.error(
+      'A queued punch was rejected',
+      description: notice,
+      duration: const Duration(seconds: 6),
+    );
   }
 
   Future<void> _punchIn() async {
@@ -649,6 +632,7 @@ class _HomePageState extends State<HomePage>
           );
         }
         _updatePendingBadge();
+        await PunchSyncService.scheduleOneOffSync();
         return;
       }
 
@@ -701,6 +685,7 @@ class _HomePageState extends State<HomePage>
             );
           }
           _updatePendingBadge();
+          await PunchSyncService.scheduleOneOffSync();
         } else {
           if (mounted) {
             final msg = _friendlyNetworkError(e);
@@ -774,6 +759,7 @@ class _HomePageState extends State<HomePage>
         );
       }
       _updatePendingBadge();
+      await PunchSyncService.scheduleOneOffSync();
       return;
     }
 
@@ -823,6 +809,7 @@ class _HomePageState extends State<HomePage>
           );
         }
         _updatePendingBadge();
+        await PunchSyncService.scheduleOneOffSync();
       } else {
         if (mounted) {
           final msg = _friendlyNetworkError(e);
@@ -1504,39 +1491,128 @@ class _HomePageState extends State<HomePage>
                         children: [
                           if (_pendingPunchCount > 0)
                             Container(
-                              padding: const EdgeInsets.all(12),
+                              padding: EdgeInsets.all(
+                                Responsive.pad(context, 12),
+                              ),
                               decoration: BoxDecoration(
-                                color: Colors.orange.shade50,
+                                color: AppPalette.warningSoft,
                                 borderRadius: BorderRadius.circular(22),
                                 border: Border.all(
-                                  color: Colors.orange.shade300,
+                                  color: AppPalette.warning.withValues(
+                                    alpha: 0.28,
+                                  ),
                                 ),
                               ),
                               child: Row(
                                 children: [
-                                  Icon(
-                                    Icons.sync,
-                                    color: Colors.orange.shade800,
-                                    size: 20,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      '$_pendingPunchCount punch(es) saved offline — will sync when online',
-                                      style: TextStyle(
-                                        color: Colors.orange.shade900,
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 13,
-                                      ),
+                                  Container(
+                                    width: Responsive.pad(context, 34),
+                                    height: Responsive.pad(context, 34),
+                                    decoration: BoxDecoration(
+                                      color: AppPalette.white,
+                                      borderRadius: BorderRadius.circular(11),
+                                    ),
+                                    child: Icon(
+                                      TablerIcons.cloud_off,
+                                      color: AppPalette.warning,
+                                      size: Responsive.sp(context, 18),
                                     ),
                                   ),
-                                  TextButton(
-                                    onPressed: _syncPendingPunches,
-                                    child: Text(
-                                      'Sync Now',
-                                      style: TextStyle(
-                                        color: Colors.orange.shade900,
-                                        fontWeight: FontWeight.bold,
+                                  SizedBox(width: Responsive.pad(context, 10)),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '$_pendingPunchCount punch(es) saved offline',
+                                          style: TextStyle(
+                                            color: AppPalette.ink,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: Responsive.sp(
+                                              context,
+                                              12.5,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          height: Responsive.pad(context, 2),
+                                        ),
+                                        Text(
+                                          'Auto-sync is on. It will upload as soon as the network is back.',
+                                          style: TextStyle(
+                                            color: AppPalette.muted,
+                                            fontWeight: FontWeight.w500,
+                                            fontSize: Responsive.sp(
+                                              context,
+                                              11,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  SizedBox(width: Responsive.pad(context, 8)),
+                                  Material(
+                                    color: AppPalette.white,
+                                    borderRadius: BorderRadius.circular(99),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: InkWell(
+                                      onTap: _syncingPunches
+                                          ? null
+                                          : _manualSyncNow,
+                                      child: Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: Responsive.pad(
+                                            context,
+                                            11,
+                                          ),
+                                          vertical: Responsive.pad(context, 8),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (_syncingPunches)
+                                              SizedBox(
+                                                width: Responsive.sp(
+                                                  context,
+                                                  13,
+                                                ),
+                                                height: Responsive.sp(
+                                                  context,
+                                                  13,
+                                                ),
+                                                child:
+                                                    const CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: AppPalette.aqua,
+                                                    ),
+                                              )
+                                            else
+                                              Icon(
+                                                TablerIcons.refresh,
+                                                size: Responsive.sp(
+                                                  context,
+                                                  14,
+                                                ),
+                                                color: AppPalette.aqua,
+                                              ),
+                                            SizedBox(
+                                              width: Responsive.pad(context, 5),
+                                            ),
+                                            Text(
+                                              'Sync Now',
+                                              style: TextStyle(
+                                                color: AppPalette.aqua,
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: Responsive.sp(
+                                                  context,
+                                                  11.5,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -3844,8 +3920,10 @@ class _AttendanceSheetState extends State<_AttendanceSheet> {
   Future<void> _loadCalendarExtras(int year, int month) async {
     try {
       final calFuture = ApiService.getCalendar(year: year, month: month);
-      final breakdownFuture =
-          ApiService.getMySalaryBreakdown(year: year, month: month);
+      final breakdownFuture = ApiService.getMySalaryBreakdown(
+        year: year,
+        month: month,
+      );
       final calData = await calFuture;
       final breakdown = await breakdownFuture;
       if (!mounted || _year != year || _month != month) return;
@@ -4010,7 +4088,8 @@ class _AttendanceSheetState extends State<_AttendanceSheet> {
         : (_calendarDates[_selectedDate] ?? const <String>[]);
     // A declared holiday has no attendance row, so tapping it must still read
     // as "Holiday" instead of "No record".
-    final detail = rawDetail ??
+    final detail =
+        rawDetail ??
         (selectedTypes.contains('holiday')
             ? <String, dynamic>{'status': 'holiday'}
             : null);

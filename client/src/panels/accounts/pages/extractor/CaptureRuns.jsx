@@ -241,10 +241,19 @@ export default function CaptureRuns({ onViewLeads }) {
     }
   };
 
-  const viewLeads = (run) => {
-    const batchIds = (jobsByRun[run.id] || [])
-      .flatMap((job) => job.batchIds || [])
-      .filter(Boolean);
+  const viewLeads = async (run) => {
+    let jobs = jobsByRun[run.id];
+    if (!jobs) {
+      try {
+        const data = await apiGet(`/accounts/extractor/runs/${run.id}`);
+        jobs = data?.jobs || [];
+        setJobsByRun((prev) => ({ ...prev, [run.id]: jobs }));
+      } catch {
+        setError("Could not load this run's searches.");
+        return;
+      }
+    }
+    const batchIds = jobs.flatMap((job) => job.batchIds || []).filter(Boolean);
     if (!batchIds.length) {
       setError("No saved batches were reported for this run yet.");
       return;
