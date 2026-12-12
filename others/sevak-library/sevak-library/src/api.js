@@ -137,6 +137,11 @@ export async function deleteApplicationPhoto() {
   return null
 }
 
+export async function fetchPlans() {
+  const j = await request('/plans')
+  return Array.isArray(j.data) ? j.data : []
+}
+
 export async function listCoupons() {
   const j = await request('/coupons', { headers: authHeaders() })
   return j.data || []

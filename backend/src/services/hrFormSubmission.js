@@ -7,6 +7,7 @@ import {
 } from '../models/hrFormModel.js';
 import { buildHrFormPdf } from './hrFormPdf.js';
 import { signSubmissionId } from './hrFormPdfLink.js';
+import { referenceNumber } from './hrFormReference.js';
 
 // Prepares the signed PDF and the "send it yourself" details.
 //
@@ -35,7 +36,9 @@ const formatDate = (value) => {
   });
 };
 
-const pdfKey = (workerId, submissionId) => `hr_form_pdfs/${workerId}_${submissionId}.pdf`;
+// v2 key: the old summary PDFs are not the seven-page joining pack, so a new
+// prefix guarantees an old file can never be served by mistake.
+const pdfKey = (workerId, submissionId) => `hr_form_pdfs/joining-form/${workerId}_${submissionId}.pdf`;
 
 async function readStoredPdf(workerId, submissionId) {
   const { data, error } = await db.storage.from(BUCKET).download(pdfKey(workerId, submissionId));
@@ -74,11 +77,8 @@ export async function ensureSubmissionPdf({ workerId, submissionId, consent }) {
   const stored = await readStoredPdf(workerId, submissionId);
   if (stored) return stored;
 
-  const [profile, policies] = await Promise.all([
-    getFullWorkerProfile(workerId),
-    getActivePolicies(),
-  ]);
-  const pdf = await buildHrFormPdf({ profile, policies, consent });
+  const profile = await getFullWorkerProfile(workerId);
+  const pdf = await buildHrFormPdf({ profile, consent });
   await uploadPdf(workerId, submissionId, pdf);
   await attachSubmissionFiles(submissionId, {
     signatureUrl: profile?.signature_url || null,
@@ -97,12 +97,11 @@ export function publicBaseUrl(req) {
   return host ? `${proto}://${host}` : '';
 }
 
-function buildShareMessage({ profile, policies, consent, pdfLink }) {
+function buildShareMessage({ profile, policies, consent, pdfLink, reference }) {
   const name = String(profile?.name || 'Volunteer').trim();
   const email = String(profile?.email || '').trim();
   const titles = policies.map((p) => String(p.title || '').trim()).filter(Boolean);
   const submittedAt = formatDate(consent?.accepted_at);
-  const reference = consent?.id ? `#${consent.id}` : '';
 
   const subject = `Signed Onboarding Form - ${name}${
     profile?.login_id ? ` (${profile.login_id})` : ''
@@ -225,7 +224,8 @@ export async function prepareHrFormSubmission({ workerId, submissionId, apiBase 
     const base = String(apiBase || '').replace(/\/+$/, '');
     const pdfLink = `${base}/api/onboarding/form-pdf/${submissionId}?token=${token}`;
     const pdfDownloadLink = `${pdfLink}&download=1`;
-    const mail = buildShareMessage({ profile, policies, consent, pdfLink });
+    const reference = referenceNumber(consent);
+    const mail = buildShareMessage({ profile, policies, consent, pdfLink, reference });
     const hrMailTo = String(process.env.HR_FORMS_MAIL_TO || '').trim();
     const filename = `onboarding-form-${String(profile?.login_id || workerId).replace(
       /[^a-z0-9._-]/gi,
@@ -243,7 +243,7 @@ export async function prepareHrFormSubmission({ workerId, submissionId, apiBase 
       employee_email: profile?.email || null,
       employee_name: profile?.name || null,
       submitted_at: consent.accepted_at,
-      reference: consent.id,
+      reference,
     };
   } catch (e) {
     console.warn('[hr-form share] prepare failed:', e?.message || e);

@@ -123,7 +123,11 @@ class ObserverStore(context: Context) {
         // Upgrades installed on the old Movie-Booking or pay.beingsevak.org
         // gateway land on the current YouPI domain instead of silently posting
         // SMS to the previous host.
-        return value
+        // The movie API mounts the gateway under /youpi; this gateway is served
+        // at the domain root. Strip the prefix from older QR payloads so every
+        // request does not land on a "Route not found".
+        val cleaned = if (value.endsWith("/youpi")) value.removeSuffix("/youpi") else value
+        return cleaned
             .replace("movie-booking-1-fl6i.onrender.com", "youpi.acticosinfotech.com")
             .replace("movie-booking-nvmq.onrender.com", "youpi.acticosinfotech.com")
             .replace("movie-booking-2-3owk.onrender.com/youpi", "youpi.acticosinfotech.com")

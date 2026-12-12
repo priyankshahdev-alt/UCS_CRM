@@ -139,6 +139,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     while (value.endsWith('/')) {
       value = value.substring(0, value.length - 1);
     }
+    // Movie-API deployments proxy the gateway under /youpi; this gateway is
+    // served at the domain root, so drop that prefix from scanned QR payloads
+    // or pasted URLs (otherwise every request 404s with "Route not found").
+    if (value.endsWith('/youpi')) {
+      value = value.substring(0, value.length - '/youpi'.length);
+    }
     return value;
   }
 
@@ -150,8 +156,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       final json = jsonDecode(text);
       if (json is! Map) return '';
       for (final key in ['serverUrl', 'gatewayUrl', 'apiBaseUrl']) {
-        final value = (json[key] ?? '').toString().trim();
+        var value = (json[key] ?? '').toString().trim();
         if (value.startsWith('http://') || value.startsWith('https://')) {
+          while (value.endsWith('/')) {
+            value = value.substring(0, value.length - 1);
+          }
+          if (value.endsWith('/youpi')) {
+            value = value.substring(0, value.length - '/youpi'.length);
+          }
           return value;
         }
       }

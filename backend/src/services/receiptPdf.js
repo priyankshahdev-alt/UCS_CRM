@@ -220,7 +220,7 @@ function findChromeExecutable() {
 
 let browserPromise = null;
 
-async function getBrowser() {
+export async function getBrowser() {
   if (browserPromise) {
     const existing = await browserPromise.catch(() => null);
     if (existing?.isConnected?.()) return existing;

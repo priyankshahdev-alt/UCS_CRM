@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import {
   getPhotoUrls, getMailLog, rejectApplication, removeApplication, resendMembershipEmail, sendPaymentReminder,
-  updateApplication, verifyApplication, approveApplication, renewApplication
+  updateApplication, verifyApplication, approveApplication, renewApplication, listPlans
 } from './api.js'
 import { pdfMemberDoc } from './MembershipFormDoc.jsx'
 import SignaturePad from './SignaturePad.jsx'
@@ -158,10 +158,27 @@ export default function ApplicationDetail({ row, onClose, refresh, startEditOnOp
   const [logTick, setLogTick] = useState(0)
   const [copiedRef, setCopiedRef] = useState(false)
   const [preview, setPreview] = useState(null)
+  const [planPrices, setPlanPrices] = useState(MEMBERSHIP_PRICES)
   const baseUpdatedAt = useRef(null)
   const previewUrls = useRef({ passport: null, identity: null })
 
   const d = row.data || {}
+
+  // Live tariffs from the admin Plans & Rates tab (the static map is fallback).
+  useEffect(() => {
+    let on = true
+    listPlans()
+      .then((rows) => {
+        if (!on || !Array.isArray(rows) || rows.length === 0) return
+        setPlanPrices((prev) => {
+          const next = { ...prev }
+          rows.forEach((p) => { if (p.name) next[p.name] = Number(p.fee) })
+          return next
+        })
+      })
+      .catch(() => {})
+    return () => { on = false }
+  }, [])
 
   useEffect(() => {
     let on = true
@@ -221,8 +238,8 @@ export default function ApplicationDetail({ row, onClose, refresh, startEditOnOp
 
   const handleEditChange = (id, value) => {
     const next = { ...editValues, [id]: value }
-    if (id === 'membershipType' && value && MEMBERSHIP_PRICES[value]) {
-      next.membershipFee = MEMBERSHIP_PRICES[value]
+    if (id === 'membershipType' && value && planPrices[value]) {
+      next.membershipFee = planPrices[value]
     }
     if (id === 'membershipType' || id === 'startDate') {
       next.endDate = computeEndDate(next.startDate, next.membershipType)

@@ -6,6 +6,7 @@ import * as emailC from '../controllers/email.controller.js'
 import * as couponC from '../controllers/coupon.controller.js'
 import * as waC from '../controllers/whatsapp.controller.js'
 import * as payC from '../controllers/payment.controller.js'
+import * as planC from '../controllers/plan.controller.js'
 
 const router = Router()
 
@@ -33,8 +34,14 @@ router.post('/payments/youpi/cancel/:paymentId', payC.cancel)
 router.post('/payments/youpi/confirm', payC.confirm)
 router.post('/payments/youpi/webhook', payC.webhook)
 
+// Public membership tariffs — the admission form fills the fee from these.
+router.get('/plans', planC.listPublic)
+
 // ── Admin (CRM session) ────────────────────────────────────────────────
 router.use(authenticate)
+
+router.get('/plans/admin', planC.listAdmin)
+router.put('/plans', planC.update)
 
 router.get('/payments', payC.list)
 

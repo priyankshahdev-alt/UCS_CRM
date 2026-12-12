@@ -123,7 +123,8 @@ class ObserverStore(context: Context) {
         // Upgrades installed on the old Movie-Booking gateway land on the
         // dedicated Sevak Library gateway instead of silently posting SMS to
         // the previous merchant.
-        return value
+        val cleaned = if (value.endsWith("/youpi")) value.removeSuffix("/youpi") else value
+        return cleaned
             .replace("movie-booking-1-fl6i.onrender.com", "youpi.acticosinfotech.com")
             .replace("movie-booking-nvmq.onrender.com", "youpi.acticosinfotech.com")
             .replace("movie-booking-2-3owk.onrender.com/youpi", "youpi.acticosinfotech.com")

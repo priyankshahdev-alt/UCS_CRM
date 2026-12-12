@@ -229,3 +229,14 @@ export async function listLibraryPayments(limit = 100) {
   const res = await req(`${P}/payments${queryString({ limit })}`)
   return res.data || []
 }
+
+// ---- Membership plans / rates -------------------------------------------
+export async function listPlans({ all = false } = {}) {
+  const res = await req(`${P}/plans${all ? '/admin' : ''}`)
+  return res.data || []
+}
+
+export async function updatePlans(plans) {
+  const res = await req(`${P}/plans`, { method: 'PUT', body: JSON.stringify({ plans }) })
+  return res.data || []
+}

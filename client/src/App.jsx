@@ -24,6 +24,7 @@ const FROPanel = lazy(() => import('./panels/fro/FROPanel'))
 const RecruiterPanel = lazy(() => import('./panels/recruiter/RecruiterPanel'))
 const EventHeadPanel = lazy(() => import('./panels/event-head/EventHeadPanel'))
 const ReceiptPrintPage = lazy(() => import('./panels/accounts/ReceiptPrintPage'))
+const HrFormPrintPage = lazy(() => import('./panels/hr/HrFormPrintPage'))
 const DocumentationPanel = lazy(() => import('./panels/documentation/DocumentationPanel'))
 
 const DevPanel = lazy(() => import('./panels/dev-panel/DevPanel'))
@@ -269,6 +270,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginWrapper />} />
         <Route path="/receipt-print" element={<Suspense fallback={null}><ReceiptPrintPage /></Suspense>} />
+        <Route path="/hr-form-print" element={<Suspense fallback={null}><HrFormPrintPage /></Suspense>} />
         <Route path="/" element={<RootRedirect />} />
 
         <Route path="/sa/*" element={

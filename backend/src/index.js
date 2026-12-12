@@ -174,6 +174,7 @@ import { ensureSsLeadAiSchema } from './bootstrap/ensureSsLeadAiSchema.js';
 import { ensureSevakRenewalSchema } from './bootstrap/ensureSevakRenewalSchema.js';
 import { ensureSevakWhatsAppSchema } from './bootstrap/ensureSevakWhatsAppSchema.js';
 import { ensureSevakPaymentSchema } from './bootstrap/ensureSevakPaymentSchema.js';
+import { ensureSevakPlanSchema } from './bootstrap/ensureSevakPlanSchema.js';
 import { ensureFroDonorLogOperatorSchema } from './bootstrap/ensureFroDonorLogOperatorSchema.js';
 import { ensureSevakSignatureSchema } from './bootstrap/ensureSevakSignatureSchema.js';
 import { ensureTaskAssignmentSchema } from './bootstrap/ensureTaskAssignmentSchema.js';
@@ -1506,6 +1507,7 @@ await ensureSsLeadAiSchema().catch(e => console.error('ensureSsLeadAiSchema fail
     await ensureSevakRenewalSchema().catch(e => console.error('ensureSevakRenewalSchema failed:', e?.message || e));
     await ensureSevakWhatsAppSchema().catch(e => console.error('ensureSevakWhatsAppSchema failed:', e?.message || e));
     await ensureSevakPaymentSchema().catch(e => console.error('ensureSevakPaymentSchema failed:', e?.message || e));
+await ensureSevakPlanSchema().catch(e => console.error('ensureSevakPlanSchema failed:', e?.message || e));
     await ensureSevakSignatureSchema().catch(e => console.error('ensureSevakSignatureSchema failed:', e?.message || e));
     await ensureFroDonorLogOperatorSchema().catch(e => console.error('ensureFroDonorLogOperatorSchema failed:', e?.message || e));
     await ensureTaskAssignmentSchema().catch(e => console.error('ensureTaskAssignmentSchema failed:', e?.message || e));

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { FORM_META, SECTIONS, MEMBERSHIP_PRICES } from './formConfig.js'
 import { validateField, validateIdentityDocument } from './validate.js'
 import { buildInitialValues, computeEndDate } from './formUtils.js'
-import { submitApplication, sendPaymentReminder } from './api.js'
+import { submitApplication, sendPaymentReminder, fetchPlans } from './api.js'
 import RenewPayPage from './RenewPayPage.jsx'
 import DonePage from './DonePage.jsx'
 import SignaturePad from './SignaturePad.jsx'
@@ -291,6 +291,7 @@ async function validateSection(section, values) {
 
 export default function App() {
   const [values, setValues] = useState(buildInitialValues)
+  const [planPrices, setPlanPrices] = useState(MEMBERSHIP_PRICES)
   const [errors, setErrors] = useState({})
   const [current, setCurrent] = useState(0)
   const [stage, setStage] = useState('form')
@@ -298,14 +299,54 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
 
-  const section = SECTIONS[current]
-  const total = SECTIONS.length
+  const defaultPlanOptions = useMemo(() => {
+    const section = SECTIONS.find((s) => (s.fields || []).some((f) => f.id === 'membershipType'))
+    const field = (section?.fields || []).find((f) => f.id === 'membershipType')
+    return field?.options || []
+  }, [])
+  const [planOptions, setPlanOptions] = useState(defaultPlanOptions)
+
+  // Live membership tariffs from the CRM (fallback: bundled MEMBERSHIP_PRICES).
+  useEffect(() => {
+    let alive = true
+    fetchPlans()
+      .then((plans) => {
+        if (!alive || !Array.isArray(plans) || plans.length === 0) return
+        setPlanPrices((prev) => {
+          const next = { ...prev }
+          plans.forEach((p) => { if (p.name) next[p.name] = Number(p.fee) })
+          return next
+        })
+        const names = plans.map((p) => p.name).filter(Boolean)
+        if (names.length) setPlanOptions(names)
+      })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+
+  // The plan dropdown only offers tariffs that are active in the CRM.
+  const sections = useMemo(
+    () =>
+      SECTIONS.map((s) => {
+        if (!(s.fields || []).some((f) => f.id === 'membershipType')) return s
+        return {
+          ...s,
+          fields: s.fields.map((f) =>
+            f.id === 'membershipType' && planOptions.length ? { ...f, options: planOptions } : f
+          )
+        }
+      }),
+    [planOptions]
+  )
+
+  const section = sections[current]
+  const total = sections.length
   const progress = Math.round(((current + 1) / total) * 100)
 
   const handleChange = (id, value) => {
     const next = { ...values, [id]: value }
-    if (id === 'membershipType' && value && MEMBERSHIP_PRICES[value]) {
-      next.membershipFee = MEMBERSHIP_PRICES[value]
+    if (id === 'membershipType' && value && planPrices[value]) {
+      next.membershipFee = planPrices[value]
     }
     if (id === 'membershipType' || id === 'startDate') {
       next.endDate = computeEndDate(next.startDate, next.membershipType)

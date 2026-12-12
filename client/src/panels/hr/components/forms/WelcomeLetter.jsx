@@ -79,7 +79,7 @@ function withEmphasis(text) {
   );
 }
 
-export default function WelcomeLetter({ ngoName, ngoCode, personal, mode = 'full' }) {
+export default function WelcomeLetter({ ngoName, ngoCode, personal, mode = 'full', reference = '' }) {
   const code = (ngoCode || '').toUpperCase().trim();
   const name = LETTERHEAD_NAMES[code] || ngoName || 'Organization';
   const copy = LETTER_COPY[code] || LETTER_COPY.BSCT;
@@ -94,6 +94,7 @@ export default function WelcomeLetter({ ngoName, ngoCode, personal, mode = 'full
         .wl .org-name{text-align:center;font-size:28px;font-family:Georgia,serif;font-weight:700}
         .wl .red-border{border-top:3px solid #7d1e1e;margin:5px 0 4px}
         .wl .tagline{text-align:center;font-size:10px;margin:0 0 18px}
+        .wl .ref-no{text-align:right;font-size:9pt;color:#555;margin:2px 0 6px;letter-spacing:.02em}
         .wl .greet{text-align:center;font-size:20px;font-weight:bold;color:#7d1e1e;margin:6px 0 16px}
         .wl p{font-size:15pt;line-height:1.75;margin:0 0 16px}
         .wl .sign-row{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;margin-top:28px}
@@ -111,6 +112,7 @@ export default function WelcomeLetter({ ngoName, ngoCode, personal, mode = 'full
         <div className="org-name is-ngo">{name}</div>
         <div className="red-border is-ngo"></div>
         <div className="tagline is-ngo">{LETTERHEAD_TAGLINES[code] || ''}</div>
+        {reference ? <div className="ref-no is-ngo">Ref: {reference}</div> : null}
         <div className="greet is-ngo">CONGRATULATIONS &amp; WARM WELCOME</div>
 
         <p className="is-gen">Dear {personal?.fullName || 'Volunteer'},</p>

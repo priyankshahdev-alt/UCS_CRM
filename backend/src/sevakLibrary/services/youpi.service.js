@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import db, { sql } from '../../config/db.js'
 import { AppError } from '../middleware/errorHandler.js'
 import { renewApplication, recordPayment } from './application.service.js'
+import { planFeeMap } from './plan.service.js'
 
 // ---------------------------------------------------------------------------
 // Sevak Library online renewal payments (YouPI, separate you-backend).
@@ -16,16 +17,6 @@ import { renewApplication, recordPayment } from './application.service.js'
 // A partial unique index on amount_minor keeps open payable amounts unique,
 // which is how the gateway routes a bank credit back to this member.
 // ---------------------------------------------------------------------------
-
-const PLAN_FEES = {
-  Daily: 250,
-  'Half Monthly': 500,
-  Monthly: 1650,
-  Quarterly: 4950,
-  'Half-Yearly': 9900,
-  Annual: 19800,
-  Yearly: 19800,
-}
 
 const GATEWAY_URL = String(process.env.YOUPI_GATEWAY_URL || 'http://127.0.0.1:6200').replace(/\/+$/, '')
 const MERCHANT_ID = String(process.env.YOUPI_MERCHANT_ID || '00000000-0000-0000-0000-000000000001')
@@ -111,11 +102,29 @@ async function findApplication(ref) {
   return rows[0]
 }
 
-function planFee(row) {
+// Tariffs come from sevak_plans (editable in the CRM). Cached briefly so a
+// burst of checkout clicks does not hit the table per request.
+let planCache = { at: 0, map: {} }
+async function currentPlanFees() {
+  if (Date.now() - planCache.at < 60_000 && Object.keys(planCache.map).length) {
+    return planCache.map
+  }
+  try {
+    planCache = { at: Date.now(), map: await planFeeMap() }
+  } catch {
+    // Keep the last known map; planFee() still falls back to the row's fee.
+  }
+  return planCache.map
+}
+
+async function planFee(row) {
+  // The live tariff wins so an admin rate change applies to online renewals.
+  // The stored fee is the fallback (custom/imported members, or a plan that was
+  // disabled after the member joined).
+  const current = (await currentPlanFees())[row.membership_type]
+  if (Number.isFinite(current) && current > 0) return current
   const fee = Number(row.membership_fee)
   if (Number.isFinite(fee) && fee > 0) return fee
-  const fallback = PLAN_FEES[row.membership_type]
-  if (Number.isFinite(fallback) && fallback > 0) return fallback
   throw new AppError('This membership has no renewal fee configured', 400)
 }
 
@@ -260,7 +269,7 @@ export async function createOrder(ref) {
     )
   }
 
-  const baseMinor = toMinor(planFee(app))
+  const baseMinor = toMinor(await planFee(app))
   const orderId = `SLPAY-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`
 
   // Reserve the unique payable amount and the local row atomically.
