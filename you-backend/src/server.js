@@ -47,13 +47,11 @@ function numberEnv(name, fallback) {
 
 loadEnvFile(path.join(ROOT, '.env'));
 
-// This deployment serves the gateway at the root of YOUPI_PUBLIC_BASE_URL. The
-// vendored pairing-QR route defaults to the movie API's "/youpi" proxy prefix,
-// which makes phones POST to a 404. Default it to "/" unless the operator set
-// an explicit prefix.
-if (process.env.YOUPI_CLIENT_API_BASE === undefined) {
-  process.env.YOUPI_CLIENT_API_BASE = '/';
-}
+// NOTE: YOUPI_CLIENT_API_BASE is left untouched here. The vendored pairing-QR
+// route and the admin/checkout portals all derive their API prefix from it:
+// empty means "served at the domain root" (this deployment). Setting it to "/"
+// makes the portals build protocol-relative URLs like "//api/..." which the
+// browser resolves against a host literally named "api".
 
 const databaseUrl = String(process.env.YOUPI_DATABASE_URL || process.env.DATABASE_URL || '').trim();
 if (!/^postgres(ql)?:\/\//i.test(databaseUrl)) {

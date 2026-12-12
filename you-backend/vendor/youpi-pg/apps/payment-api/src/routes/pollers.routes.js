@@ -548,7 +548,7 @@ export function registerPollerRoutes(server, ctx) {
     const isLoopbackBase = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(envBase);
     const publicBase = (isLoopbackBase && requestOrigin ? requestOrigin : envBase || requestOrigin)
       .replace(/\/+$/, '');
-    const clientBase = (process.env.YOUPI_CLIENT_API_BASE || '/youpi').trim().replace(/\/+$/, '');
+    const clientBase = (process.env.YOUPI_CLIENT_API_BASE || '').trim().replace(/\/+$/, '');
     const proxyBase = clientBase
       ? (clientBase.startsWith('/') ? clientBase : `/${clientBase}`)
       : '';

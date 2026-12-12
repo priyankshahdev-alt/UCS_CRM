@@ -260,7 +260,10 @@ export class CheckoutServer {
     // origin as another API (the movie backend), the origin root is already taken, so
     // the page must send its /api/v1 calls through a prefix instead. YOUPI_CLIENT_API_BASE
     // carries that prefix (e.g. '/youpi'). Unset => '' => unchanged upstream behaviour.
-    const clientApiBase = process.env.YOUPI_CLIENT_API_BASE || '';
+    const rawClientApiBase = process.env.YOUPI_CLIENT_API_BASE || '';
+    // A bare "/" becomes "//api/..." when the template prepends it, so treat it
+    // as the domain root (empty prefix).
+    const clientApiBase = rawClientApiBase === '/' ? '' : rawClientApiBase;
 
     const indicator = state?.upiServerIndicator || { status: 'ISSUES', tier: 'RED', label: 'Server Facing Issues' };
     const tier = indicator.tier || (indicator.status === 'WORKING' ? 'GREEN' : (indicator.status === 'BUSY' ? 'YELLOW' : 'RED'));

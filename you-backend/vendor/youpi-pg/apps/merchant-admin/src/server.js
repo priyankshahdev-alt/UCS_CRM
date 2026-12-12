@@ -76,7 +76,10 @@ export class AdminServer {
     // another API (the movie backend), the origin root is taken, so the panel has to send
     // its /api/v1/admin calls through a prefix. YOUPI_CLIENT_API_BASE carries that prefix
     // (e.g. '/youpi'). Unset => '' => unchanged upstream behaviour.
-    const clientApiBase = process.env.YOUPI_CLIENT_API_BASE || '';
+    const rawClientApiBase = process.env.YOUPI_CLIENT_API_BASE || '';
+    // "/" would turn every `${API_BASE}/api/...` into a protocol-relative
+    // "//api/..." URL (host "api"). Treat it as the domain root instead.
+    const clientApiBase = rawClientApiBase === '/' ? '' : rawClientApiBase;
     html = html.replaceAll('{{API_BASE_URL}}', clientApiBase);
     return html;
   }
