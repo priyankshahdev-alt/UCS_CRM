@@ -1,0 +1,15 @@
+name = "youpi-gateway"
+main = "src/index.js"
+compatibility_date = "2026-12-12"
+workers_dev = true
+
+# The Render service that runs you-backend. Replace with the actual URL after
+# the Render deploy (it is NOT the workers.dev URL, to avoid a self-loop).
+[vars]
+ORIGIN = "https://youpi-gateway.onrender.com"
+
+# Keep-alive: Render free web services sleep after 15 minutes. A 5-minute ping
+# keeps the gateway warm. The free plan is ~750 instance-hours/month, so one
+# always-on service fits; two free services do not.
+[triggers]
+crons = ["*/5 * * * *"]

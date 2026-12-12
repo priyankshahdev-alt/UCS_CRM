@@ -34,7 +34,8 @@ const money = (value) =>
   `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 export default function RenewPayPage({ mode = 'renewal', application = null, onPaid = null }) {
-  const { ref } = useParams()
+  const { ref: routeRef } = useParams()
+  const ref = routeRef || application?.ref || application?.reference || ''
   const [member, setMember] = useState(application || null)
   const [order, setOrder] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -46,6 +47,7 @@ export default function RenewPayPage({ mode = 'renewal', application = null, onP
   const [selectedApp, setSelectedApp] = useState('gpay')
   const completedRef = useRef(false)
   const launchedRef = useRef(false)
+  const startedRef = useRef('')
 
   useEffect(() => {
     if (!ref || application) return
@@ -53,7 +55,11 @@ export default function RenewPayPage({ mode = 'renewal', application = null, onP
   }, [ref, application])
 
   const start = useCallback(async () => {
-    if (!ref) return
+    if (!ref) {
+      setError('Missing application reference. Please reopen the payment page.')
+      setLoading(false)
+      return
+    }
     setLoading(true)
     setError('')
     setModeState('idle')
@@ -82,8 +88,10 @@ export default function RenewPayPage({ mode = 'renewal', application = null, onP
   }, [ref])
 
   useEffect(() => {
+    if (startedRef.current === ref) return
+    startedRef.current = ref
     start()
-  }, [start])
+  }, [ref, start])
 
   useEffect(() => {
     if (!order?.paymentId || order.already_renewed) return

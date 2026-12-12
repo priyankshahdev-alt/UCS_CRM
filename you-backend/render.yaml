@@ -1,0 +1,45 @@
+services:
+  - type: web
+    name: youpi-gateway
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm run install:vendor
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      # Render runs the public proxy on $PORT; internal services stay on loopback.
+      - key: NODE_VERSION
+        value: "24"
+      - key: YOUPI_DB_SCHEMA
+        value: youpi
+      - key: YOUPI_BIND_HOST
+        value: 127.0.0.1
+      - key: YOUPI_PUBLIC_HOST
+        value: 0.0.0.0
+      - key: YOUPI_MERCHANT_ID
+        value: 00000000-0000-0000-0000-000000000001
+      - key: YOUPI_BUSINESS_NAME
+        value: Sevak Library
+      - key: YOUPI_UPI_ID
+        value: 8879035035@okbizaxis
+      - key: YOUPI_PAYEE_NAME
+        value: Sevak Library
+      - key: YOUPI_CONTACT_EMAIL
+        value: library.sevak@gmail.com
+      - key: CHECKOUT_FRAME_ANCESTORS
+        value: https://sevak-library.vercel.app,https://api.beingsevak.org
+      # Set these in the Render dashboard (sync: false prompts for them).
+      - key: YOUPI_DATABASE_URL
+        sync: false
+      - key: YOUPI_WEBHOOK_URL
+        value: https://api.beingsevak.org/api/sevak-library/payments/youpi/webhook
+      - key: YOUPI_WEBHOOK_SECRET
+        sync: false
+      - key: ADMIN_API_TOKEN
+        sync: false
+      # Set this to the Cloudflare Worker URL once the proxy is deployed
+      # (e.g. https://youpi-gateway.<account>.workers.dev).
+      - key: YOUPI_PUBLIC_BASE_URL
+        sync: false

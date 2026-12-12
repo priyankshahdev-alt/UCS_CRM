@@ -23,6 +23,14 @@ export const SERVICE_DEFS = {
     cmd: process.execPath,
     args: [path.join(ROOT, 'client', 'node_modules', 'vite', 'bin', 'vite.js'), '--host'],
   },
+  youpi: {
+    label: 'YouPI Gateway',
+    port: 6200,
+    logPort: 9105,
+    cwd: path.join(ROOT, 'you-backend'),
+    cmd: process.execPath,
+    args: ['src/server.js'],
+  },
   openwa: {
     label: 'WhatsApp',
     port: 3002,

@@ -6,12 +6,20 @@ import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import com.beingsevak.sevakpay.GatewayBridge
 
 class MainActivity : FlutterActivity() {
+
+    private var payBridge: GatewayBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         ScraperConfig.init(this)
+
+        // Sevak Pay SMS observer bridge (shares this activity's permissions).
+        payBridge = GatewayBridge(this, flutterEngine.dartExecutor.binaryMessenger).also {
+            it.attach()
+        }
 
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.ucs.scrapper/channel")
         ServiceBridge.channel = channel
@@ -147,6 +155,16 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         ServiceBridge.channel = null
+        payBridge = null
         super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        payBridge?.onPermissionResult(requestCode, grantResults)
     }
 }

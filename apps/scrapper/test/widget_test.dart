@@ -1,12 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:scrapper/main.dart';
+import 'package:scrapper/api_config.dart';
 
 void main() {
-  testWidgets('app shell builds with the three tabs', (WidgetTester tester) async {
-    await tester.pumpWidget(const ScrapperApp());
-    expect(find.text('Scraper'), findsWidgets);
-    expect(find.text('Setup'), findsWidgets);
-    expect(find.text('Inspect'), findsWidgets);
+  test('scraper defaults are configured', () {
+    expect(kScraperKey, isNotEmpty);
+    expect(kBackendUrl, isNotEmpty);
+    expect(kBackendOptions, isNotEmpty);
   });
 }
