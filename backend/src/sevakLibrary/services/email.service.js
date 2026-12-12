@@ -14,7 +14,7 @@ import { AppError } from '../middleware/errorHandler.js'
 // LIBRARY_* env vars override them per environment without touching code.
 const GMAIL_USER = process.env.LIBRARY_GMAIL_USER || 'library.sevak@gmail.com'
 const GMAIL_APP_PASSWORD = process.env.LIBRARY_GMAIL_APP_PASSWORD || 'rxfbyualivpoayeo'
-const APP_URL = process.env.SEVAK_APP_URL || 'https://api.beingsevak.org/sevak-library'
+const APP_URL = process.env.SEVAK_APP_URL || 'https://being-library.vercel.app'
 
 const transport = nodemailer.createTransport({
   host: 'smtp.gmail.com',
