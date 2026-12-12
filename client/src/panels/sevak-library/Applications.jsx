@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Search, Download, ChevronLeft, ChevronRight, ArrowUpDown, Inbox, FileText, Loader2,
-  RefreshCw, Copy, Check, MoreVertical, Eye, Pencil, ShieldCheck,
+  RefreshCw, Copy, MoreVertical, Eye, Pencil, ShieldCheck,
   BadgeCheck, Mail, Ban, Trash2, Tag, ChevronDown, Clock, Users, IndianRupee,
-  Bell, AlertTriangle, CircleCheck, CalendarDays
+  Bell, AlertTriangle, CircleCheck, CalendarDays, MessageCircle
 } from 'lucide-react'
 import DatePicker from 'react-datepicker'
 import 'react-datepicker/dist/react-datepicker.css'
@@ -14,7 +14,7 @@ import {
 import {
   exportApplicationsCsv, getPhotoUrls, sendPaymentReminder, verifyApplication,
   approveApplication, rejectApplication, removeApplication, resendMembershipEmail,
-  renewApplication
+  renewApplication, sendApplicationWhatsApp
 } from './api.js'
 import { pdfMemberDoc } from './MembershipFormDoc.jsx'
 import { formatINR, formatDate, formatTime, computeEndDate, renewalPreview } from './formUtils.js'
@@ -22,6 +22,20 @@ import { useToast } from './toast.jsx'
 import StatCard from './StatCard.jsx'
 
 const PAGE_SIZES = [10, 25, 50, 100]
+const DAY_MS = 86400000
+
+// Share of the current membership period still left, for the days-remaining
+// meter. Null for anything that is not a live approved period.
+function membershipRemainingPct(row, days) {
+  if (!row || row.status !== 'APPROVED' || !row.start_date || !row.end_date || days == null) return null
+  const start = new Date(`${String(row.start_date).slice(0, 10)}T00:00:00`).getTime()
+  const end = new Date(`${String(row.end_date).slice(0, 10)}T00:00:00`).getTime()
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null
+  const total = Math.round((end - start) / DAY_MS)
+  if (total <= 0) return null
+  const left = Math.max(0, Math.min(total, days))
+  return Math.max(0, Math.min(100, Math.round((left / total) * 100)))
+}
 
 export default function Applications({
   rows, loading = false, onOpen, initialFilters = {}, onRefresh, refreshing = false, refresh
@@ -46,7 +60,6 @@ export default function Applications({
   const [selected, setSelected] = useState(() => new Set())
   const [openSel, setOpenSel] = useState('')
   const [alertsOpen, setAlertsOpen] = useState(false)
-  const [copiedRef, setCopiedRef] = useState('')
   const [menuFor, setMenuFor] = useState(null)
   const [menuPos, setMenuPos] = useState({ top: 0, left: 0 })
   const [menuConfirm, setMenuConfirm] = useState(null)
@@ -372,9 +385,7 @@ export default function Applications({
       document.execCommand('copy')
       ta.remove()
     }
-    setCopiedRef(ref)
     toast('Reference copied.')
-    setTimeout(() => setCopiedRef((c) => (c === ref ? '' : c)), 1500)
   }
 
   const closeMenu = () => {
@@ -517,6 +528,18 @@ export default function Applications({
       const res = await resendMembershipEmail(r.id)
       if (res && res.sent) toast('Membership email sent.')
       else toast(`Email not sent: ${(res && res.error) || 'unknown error'}`, 'error')
+    } catch (e) {
+      toast(e.message, 'error')
+    }
+    setActionBusy('')
+  }
+
+  const doWhatsApp = async (r) => {
+    setActionBusy('whatsapp')
+    try {
+      await sendApplicationWhatsApp(r.id)
+      toast(`WhatsApp reminder sent to ${r.full_name || 'member'}.`)
+      if (refresh) refresh()
     } catch (e) {
       toast(e.message, 'error')
     }
@@ -712,7 +735,8 @@ export default function Applications({
 
     const items = [
       { key: 'view', label: 'View application', icon: <Eye size={14} />, onClick: () => openApp(r) },
-      { key: 'edit', label: 'Edit details', icon: <Pencil size={14} />, onClick: () => openApp(r, { edit: true }) }
+      { key: 'edit', label: 'Edit details', icon: <Pencil size={14} />, onClick: () => openApp(r, { edit: true }) },
+      { key: 'copy', label: 'Copy reference', icon: <Copy size={14} />, onClick: () => copyRef(r.ref) }
     ]
     if (r.status === 'SUBMITTED') {
       items.push({ key: 'remind', label: 'Send payment reminder', icon: <Mail size={14} />, onClick: () => doReminder(r) })
@@ -729,6 +753,7 @@ export default function Applications({
       })
     }
     if (r.status === 'APPROVED') {
+      items.push({ key: 'whatsapp', label: 'Send WhatsApp reminder', icon: <MessageCircle size={14} />, onClick: () => doWhatsApp(r) })
       items.push({ key: 'renew', label: 'Renew membership', icon: <RefreshCw size={14} />, onClick: () => { setRenewFee(r.membership_fee != null ? String(r.membership_fee) : ''); setRenewTxn(''); setRenewFrom((renewalPreview(r) || {}).from || ''); setMenuConfirm({ type: 'renew', row: r }) } })
       items.push({ key: 'resend', label: 'Resend approval email', icon: <Mail size={14} />, onClick: () => doResend(r) })
     }
@@ -927,7 +952,7 @@ export default function Applications({
         </div>
       ) : (
         <>
-          <div className="hero-stats">
+          <div className="hero-stats metrics-rail">
             <StatCard
               icon={<Users size={20} />} label="Total membership" value={hero.total}
               color="#0ea5e9" dot
@@ -945,8 +970,8 @@ export default function Applications({
             />
             <StatCard
               icon={<IndianRupee size={20} />} label="Revenue collected" value={hero.revenue}
-              color="#8b5cf6"
-              sub={formatINR(hero.revenue)}
+              color="#475569" currency
+              sub="Membership + renewal fees"
               trend={revTrend}
             />
           </div>
@@ -960,6 +985,27 @@ export default function Applications({
                 placeholder="Search by name, reference, email, mobile number..."
               />
             </div>
+
+            {alertsData.due.length > 0 && (
+              <button
+                type="button"
+                className={`renew-chip ${renewal ? 'active' : ''}`}
+                onClick={() => {
+                  setPage(1)
+                  if (renewal) {
+                    setRenewal(false)
+                    return
+                  }
+                  setStatuses([])
+                  setPlans([])
+                  setRenewal(true)
+                }}
+                title="Show memberships that need renewal"
+              >
+                <Clock size={14} />
+                {alertsData.due.length} renewal{alertsData.due.length === 1 ? '' : 's'} due
+              </button>
+            )}
 
             <div className="sel-group" ref={selRef}>
             <div className="sel-wrap">
@@ -1088,12 +1134,11 @@ export default function Applications({
                           aria-label="Select page"
                         />
                       </th>
-                      <th><SortBtn label="Ref" k="ref" /></th>
                       <th><SortBtn label="Applicant" k="full_name" /></th>
                       <th className="col-plan"><SortBtn label="Plan" k="membership_type" /></th>
                       <th className="col-fee"><SortBtn label="Fee" k="membership_fee" /></th>
                       <th>Status</th>
-                      <th><SortBtn label="Applied On" k="created_at" /></th>
+                      <th className="col-applied"><SortBtn label="Applied On" k="created_at" /></th>
                       <th><SortBtn label="Days Remaining" k="end_date" /></th>
                       <th className="col-expire">Expire On</th>
                       <th className="col-actions">Actions</th>
@@ -1102,6 +1147,7 @@ export default function Applications({
                   <tbody>
                     {pageRows.map((r) => {
                       const dri = daysRemainingForRow(r)
+                      const remainingPct = membershipRemainingPct(r, dri?.days)
                       const expired = r.status === 'APPROVED' && dri && dri.days < 0
                       return (
                         <tr
@@ -1123,22 +1169,6 @@ export default function Applications({
                               onChange={() => toggleSelect(r.id)}
                               aria-label={`Select ${r.full_name || r.ref}`}
                             />
-                          </td>
-                          <td>
-                            <button
-                              type="button"
-                              className="ref-copy mono"
-                              title="Copy reference"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                copyRef(r.ref)
-                              }}
-                            >
-                              {r.ref}
-                              {copiedRef === r.ref
-                                ? <Check size={12} className="ref-check" />
-                                : <Copy size={12} className="ref-icon" />}
-                            </button>
                           </td>
                           <td>
                             <div className="cell-name">
@@ -1163,15 +1193,25 @@ export default function Applications({
                             <span className={`admin-badge ${r.status}`}>{statusLabel(r.status)}</span>
                             {r.membership_id && <div className="mid mono">{r.membership_id}</div>}
                           </td>
-                          <td className="date-cell">
+                          <td className="date-cell col-applied">
                             {formatDate(r.created_at)}
                             <small>{formatTime(r.created_at)}</small>
                           </td>
                           <td>
                             {dri ? (
-                              <span className={`days-pill tone-${dri.tone}`}>
-                                <i className="days-dot" />{dri.text}
-                              </span>
+                              <div className="days-cell">
+                                <span className={`days-pill tone-${dri.tone}`}>
+                                  <i className="days-dot" />{dri.text}
+                                </span>
+                                {remainingPct > 0 && (
+                                  <span
+                                    className={`days-meter tone-${dri.tone}`}
+                                    title={`${remainingPct}% of the membership period remaining`}
+                                  >
+                                    <i style={{ width: `${remainingPct}%` }} />
+                                  </span>
+                                )}
+                              </div>
                             ) : '—'}
                           </td>
                           <td className="date-cell col-expire">
@@ -1212,6 +1252,7 @@ export default function Applications({
               <div className="app-cards">
                 {pageRows.map((r) => {
                   const dri = daysRemainingForRow(r)
+                  const remainingPct = membershipRemainingPct(r, dri?.days)
                   return (
                     <div
                       key={r.id}
@@ -1226,7 +1267,15 @@ export default function Applications({
                         <span className="cell-avatar">{r.full_name ? r.full_name.charAt(0).toUpperCase() : '?'}</span>
                         <div className="app-card-id">
                           <strong>{r.full_name}</strong>
-                          <span className="mono">{r.ref}</span>
+                          <span className="app-card-sub">
+                            {r.membership_id ? (
+                              <span className="mono">{r.membership_id}</span>
+                            ) : r.mobile ? (
+                              `+91 ${r.mobile}`
+                            ) : (
+                              'Membership application'
+                            )}
+                          </span>
                         </div>
                         <span className={`admin-badge ${r.status}`}>{statusLabel(r.status)}</span>
                       </div>
@@ -1248,8 +1297,15 @@ export default function Applications({
                           <dt>Remaining</dt>
                           <dd>
                             {dri ? (
-                              <span className={`days-pill tone-${dri.tone}`}>
-                                <i className="days-dot" />{dri.text}
+                              <span className="days-cell days-cell-end">
+                                <span className={`days-pill tone-${dri.tone}`}>
+                                  <i className="days-dot" />{dri.text}
+                                </span>
+                                {remainingPct > 0 && (
+                                  <span className={`days-meter tone-${dri.tone}`}>
+                                    <i style={{ width: `${remainingPct}%` }} />
+                                  </span>
+                                )}
                               </span>
                             ) : '—'}
                           </dd>

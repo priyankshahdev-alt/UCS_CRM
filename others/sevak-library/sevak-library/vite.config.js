@@ -14,6 +14,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 // VITE_BASE wins when set, so a build for a specific host can be forced.
 const isVercel = !!process.env.VERCEL
 const base = process.env.VITE_BASE ?? (isVercel ? '/' : '/sevak-library/')
+const apiProxy = process.env.VITE_API_PROXY || 'http://127.0.0.1:5000'
 
 export default defineConfig({
   base,
@@ -46,9 +47,9 @@ export default defineConfig({
     host: true,
     proxy: {
       '/api': {
-        target: 'https://win-13itdvn82hk.tail703dea.ts.net',
+        target: apiProxy,
         changeOrigin: true,
-        secure: true,
+        secure: false,
         headers: { 'ngrok-skip-browser-warning': '1' },
       },
     },

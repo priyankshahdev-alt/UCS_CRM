@@ -22,15 +22,32 @@ const BASE = import.meta.env.DEV
       : 'https://win-13itdvn82hk.tail703dea.ts.net/api/sevak-library')
 
 async function request(path, options = {}) {
-  const res = await fetch(`${BASE}${path}`, { ...options, headers: { ...(options.headers || {}), 'ngrok-skip-browser-warning': '1' } })
-  const j = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    const msg = j.message || j.error || `Request failed (${res.status})`
-    const e = new Error(msg)
-    e.status = res.status
-    throw e
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 30000)
+  try {
+    const res = await fetch(`${BASE}${path}`, {
+      ...options,
+      signal: controller.signal,
+      headers: { ...(options.headers || {}), 'ngrok-skip-browser-warning': '1' },
+    })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      const msg = j.message || j.error || `Request failed (${res.status})`
+      const e = new Error(msg)
+      e.status = res.status
+      throw e
+    }
+    return j
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      const e = new Error('The payment service took too long to respond. Please try again.')
+      e.timeout = true
+      throw e
+    }
+    throw err
+  } finally {
+    clearTimeout(timer)
   }
-  return j
 }
 
 function authHeaders() {
@@ -216,4 +233,38 @@ export function exportApplicationsCsv(rows) {
     )
   })
   return lines.join('\n')
+}
+// ---- Online renewal payments (separate you-backend YouPI gateway) --------
+
+export async function createRenewalOrder(ref) {
+  return request('/payments/youpi/order', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ref }),
+  })
+}
+
+export async function getRenewalStatus(paymentId) {
+  return request(`/payments/youpi/status/${encodeURIComponent(paymentId)}`)
+}
+
+export async function getRenewalCheckout(paymentId) {
+  const j = await request(`/payments/youpi/checkout/${encodeURIComponent(paymentId)}`)
+  return j.data || j
+}
+
+export async function cancelRenewal(paymentId) {
+  return request(`/payments/youpi/cancel/${encodeURIComponent(paymentId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+}
+
+export async function confirmRenewal(orderId) {
+  return request('/payments/youpi/confirm', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ orderId }),
+  })
 }

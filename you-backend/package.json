@@ -1,0 +1,17 @@
+{
+  "name": "you-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Separate YouPI gateway backend for Sevak Library (PostgreSQL, youpi schema).",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "check": "node --check src/server.js && node --check src/proxy.js",
+    "smoke": "node scripts/smoke.mjs",
+    "install:vendor": "npm --prefix vendor/youpi-pg install --omit=dev --no-audit --no-fund"
+  }
+}

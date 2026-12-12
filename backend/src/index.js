@@ -172,6 +172,8 @@ import { ensureDocumentsSchema } from './bootstrap/ensureDocumentsSchema.js';
 import { ensureLeadsRecruiterFkSchema } from './bootstrap/ensureLeadsRecruiterFkSchema.js';
 import { ensureSsLeadAiSchema } from './bootstrap/ensureSsLeadAiSchema.js';
 import { ensureSevakRenewalSchema } from './bootstrap/ensureSevakRenewalSchema.js';
+import { ensureSevakWhatsAppSchema } from './bootstrap/ensureSevakWhatsAppSchema.js';
+import { ensureSevakPaymentSchema } from './bootstrap/ensureSevakPaymentSchema.js';
 import { ensureFroDonorLogOperatorSchema } from './bootstrap/ensureFroDonorLogOperatorSchema.js';
 import { ensureSevakSignatureSchema } from './bootstrap/ensureSevakSignatureSchema.js';
 import { ensureTaskAssignmentSchema } from './bootstrap/ensureTaskAssignmentSchema.js';
@@ -1365,7 +1367,14 @@ const requireCronAuth = (req, res, next) => {
       try {
         const { runRenewalScan } = await import('./sevakLibrary/services/email.service.js');
         const result = await runRenewalScan();
-        res.json({ success: true, ...result });
+        let whatsapp = null;
+        try {
+          const { runRenewalScan: runWhatsAppScan } = await import('./sevakLibrary/services/whatsapp.service.js');
+          whatsapp = await runWhatsAppScan();
+        } catch (e) {
+          whatsapp = { ok: false, error: e.message };
+        }
+        res.json({ success: true, ...result, whatsapp });
       } catch (error) {
         console.error('Sevak renewals cron error:', error.message);
         res.status(500).json({ success: false, message: error.message });
@@ -1495,6 +1504,8 @@ await ensureBugsSchema().catch(e => console.error('ensureBugsSchema failed:', e?
     await ensureLeadsRecruiterFkSchema().catch(e => console.error('ensureLeadsRecruiterFkSchema failed:', e?.message || e));
 await ensureSsLeadAiSchema().catch(e => console.error('ensureSsLeadAiSchema failed:', e?.message || e));
     await ensureSevakRenewalSchema().catch(e => console.error('ensureSevakRenewalSchema failed:', e?.message || e));
+    await ensureSevakWhatsAppSchema().catch(e => console.error('ensureSevakWhatsAppSchema failed:', e?.message || e));
+    await ensureSevakPaymentSchema().catch(e => console.error('ensureSevakPaymentSchema failed:', e?.message || e));
     await ensureSevakSignatureSchema().catch(e => console.error('ensureSevakSignatureSchema failed:', e?.message || e));
     await ensureFroDonorLogOperatorSchema().catch(e => console.error('ensureFroDonorLogOperatorSchema failed:', e?.message || e));
     await ensureTaskAssignmentSchema().catch(e => console.error('ensureTaskAssignmentSchema failed:', e?.message || e));
@@ -1558,6 +1569,7 @@ await ensureMonthlyAllocationSchema().catch(e => console.error('ensureMonthlyAll
     import('./services/froAutoLogoutScheduler.js');
     import('./services/dbHealthWatchdog.js');
     import('./services/reminderNotificationScheduler.js').then((m) => m.startReminderNotificationScheduler?.());
+    import('./sevakLibrary/services/whatsappScheduler.js').then((m) => m.startSevakWhatsAppScheduler?.());
     import('./services/whatsappAdminAutomationService.js').then((m) => m.startWhatsAppAdminAutomation?.());
     import('./services/froMonthlyRollover.js').then((m) => m.start?.());
     import('./services/froIdleReconcileScheduler.js').then((m) => m.start?.());

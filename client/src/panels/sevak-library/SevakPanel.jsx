@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ClipboardList, Tag, UploadCloud, AlertTriangle, Loader2, BookOpen, RefreshCw } from 'lucide-react'
+import { ClipboardList, Tag, UploadCloud, AlertTriangle, Loader2, BookOpen, RefreshCw, MessageCircle, CreditCard } from 'lucide-react'
 import './admin.css'
 import { ToastProvider } from './toast.jsx'
 import { listApplications } from './api.js'
@@ -9,11 +9,15 @@ import Coupons from './Coupons.jsx'
 import ImportMembers from './ImportMembers.jsx'
 import ApplicationDetail from './ApplicationDetail.jsx'
 import DrillListModal from './DrillListModal.jsx'
+import WhatsAppAlerts from './WhatsAppAlerts.jsx'
+import Payments from './Payments.jsx'
 
 const TABS = [
   { key: 'applications', label: 'Applications', icon: <ClipboardList size={15} /> },
   { key: 'coupons', label: 'Coupons', icon: <Tag size={15} /> },
-  { key: 'import', label: 'Import members', icon: <UploadCloud size={15} /> }
+  { key: 'import', label: 'Import members', icon: <UploadCloud size={15} /> },
+  { key: 'whatsapp', label: 'WhatsApp', icon: <MessageCircle size={15} /> },
+  { key: 'payments', label: 'Payments', icon: <CreditCard size={15} /> }
 ]
 
 function SevakLibraryView() {
@@ -134,7 +138,7 @@ function SevakLibraryView() {
           </div>
         )}
 
-        {!rows && !error && tab !== 'applications' && <div className="admin-loading"><Loader2 size={24} className="spin" /><p>Loading applications...</p></div>}
+        {!rows && !error && tab !== 'applications' && tab !== 'whatsapp' && tab !== 'payments' && <div className="admin-loading"><Loader2 size={24} className="spin" /><p>Loading applications...</p></div>}
 
         {rows && tab === 'dashboard' && <Dashboard rows={rows} onOpen={openDetail} onDrill={openDrill} />}
         {tab === 'applications' && (
@@ -150,6 +154,8 @@ function SevakLibraryView() {
           />
         )}
         {rows && tab === 'coupons' && <Coupons rows={rows} />}
+        {tab === 'whatsapp' && <WhatsAppAlerts />}
+        {tab === 'payments' && <Payments />}
         {rows && tab === 'import' && <ImportMembers onImported={load} />}
       </div>
 

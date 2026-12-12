@@ -164,3 +164,68 @@ export function exportApplicationsCsv(rows) {
   })
   return lines.join('\n')
 }
+// ---- WhatsApp renewal alerts (dedicated library number) ------------------
+
+export async function getWhatsAppConfig() {
+  const res = await req(`${P}/whatsapp/config`)
+  return res.data
+}
+
+export async function saveWhatsAppConfig(patch) {
+  const res = await req(`${P}/whatsapp/config`, { method: 'PUT', body: JSON.stringify(patch) })
+  return res.data
+}
+
+export async function listWhatsAppEligible() {
+  const res = await req(`${P}/whatsapp/eligible`)
+  return res.data
+}
+
+export async function listWhatsAppLog(limit = 100) {
+  const res = await req(`${P}/whatsapp/log${queryString({ limit })}`)
+  return res.data || []
+}
+
+export async function runWhatsAppScan({ dryRun = false } = {}) {
+  return req(`${P}/whatsapp/run`, { method: 'POST', body: JSON.stringify({ dryRun }) })
+}
+
+export async function sendWhatsAppTest(phone) {
+  return req(`${P}/whatsapp/test`, { method: 'POST', body: JSON.stringify({ phone }) })
+}
+
+export async function sendApplicationWhatsApp(id) {
+  return req(`${P}/applications/${id}/whatsapp`, { method: 'POST', body: JSON.stringify({}) })
+}
+
+// Session proxy stays under the library router so library admins do not need
+// the wider WhatsApp-admin permission.
+export async function listWhatsAppSessions() {
+  const res = await req(`${P}/whatsapp/sessions`)
+  return res.data || []
+}
+
+export async function connectWhatsAppSession(name) {
+  const res = await req(`${P}/whatsapp/sessions`, { method: 'POST', body: JSON.stringify({ name }) })
+  return res.data
+}
+
+export async function startWhatsAppSession(id) {
+  const res = await req(`${P}/whatsapp/sessions/${encodeURIComponent(id)}/start`, { method: 'POST', body: JSON.stringify({}) })
+  return res.data
+}
+
+export async function logoutWhatsAppSession(id) {
+  const res = await req(`${P}/whatsapp/sessions/${encodeURIComponent(id)}/logout`, { method: 'POST', body: JSON.stringify({}) })
+  return res.data
+}
+
+export async function getWhatsAppQr(id) {
+  const res = await req(`${P}/whatsapp/sessions/${encodeURIComponent(id)}/qr`)
+  return res.data
+}
+
+export async function listLibraryPayments(limit = 100) {
+  const res = await req(`${P}/payments${queryString({ limit })}`)
+  return res.data || []
+}

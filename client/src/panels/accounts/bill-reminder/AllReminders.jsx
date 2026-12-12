@@ -48,7 +48,8 @@ function matchesView(r, viewKey) {
 }
 
 function itemStatus(it) {
-  if (it._dbStatus) return it._dbStatus
+  const db = it._dbStatus
+  if (db && db !== 'Upcoming' && db !== 'Pending') return db
   const due = it.due || ''
   if (/paid by tenant/i.test(due) || /paid by tenant/i.test(it.notes || '')) return 'Paid'
   const eff = computeEffectiveDueDate(it)
@@ -60,6 +61,15 @@ function itemStatus(it) {
   if (dl === 1) return 'Due Tomorrow'
   if (dl <= 7) return 'Due Soon'
   return 'Upcoming'
+}
+
+function dueRelative(dl) {
+  if (dl === null || dl === undefined) return null
+  if (dl < 0) return { text: `${Math.abs(dl)}d overdue`, cls: 'overdue' }
+  if (dl === 0) return { text: 'Today', cls: 'today' }
+  if (dl === 1) return { text: 'Tomorrow', cls: 'soon' }
+  if (dl <= 7) return { text: `in ${dl}d`, cls: 'soon' }
+  return null
 }
 
 export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
@@ -98,6 +108,7 @@ export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
       return {
         category: grp,
         _group: grp,
+        _catKey: r.category,
         _sub: r.source_section || '',
         _dbId: r.id,
         _dbStatus: computed,
@@ -152,8 +163,11 @@ export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
   }
 
   const filtered = useMemo(() => {
-    let list = sourceItems.map((it, idx) => ({ ...it, _status: itemStatus(it), _seq: idx }))
-
+    let list = sourceItems.map((it, idx) => {
+      const eff = computeEffectiveDueDate(it)
+      const dl = eff ? daysLeft(eff) : daysLeft(it.due_date)
+      return { ...it, _status: itemStatus(it), _seq: idx, _days: dl }
+    })
     if (activeFilter) {
       if (VIEW_FILTERS[activeFilter]) {
         list = list.filter(it => matchesView(it, activeFilter))
@@ -191,6 +205,22 @@ export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
   }, [sourceItems, activeFilter, search, ownerFilter, statusFilter])
 
   const itemCount = filtered.length
+  const ledger = useMemo(() => {
+    let outstanding = 0
+    let overdue = 0
+    let dueWeek = 0
+    for (const it of sourceItems) {
+      const st = itemStatus(it)
+      if (st === 'Completed' || st === 'Paid') continue
+      const eff = computeEffectiveDueDate(it)
+      const dl = eff ? daysLeft(eff) : daysLeft(it.due_date)
+      outstanding += Number(it.amount) || 0
+      if (dl !== null && dl < 0) overdue += 1
+      if (dl !== null && dl >= 0 && dl <= 7) dueWeek += 1
+    }
+    return { outstanding, overdue, dueWeek }
+  }, [sourceItems])
+  const inr = (n) => '₹' + Math.round(Number(n) || 0).toLocaleString('en-IN')
   const totalPages = Math.max(1, Math.ceil(itemCount / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
   const pageStart = (safePage - 1) * PAGE_SIZE
@@ -218,8 +248,10 @@ export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
     let i = 0
     while (i < slice.length) {
       const group = slice[i]._group
+      const groupCatKey = slice[i]._catKey
       let j = i
       let count = 0
+      let openTotal = 0
       const block = []
       let lastSub = null
       while (j < slice.length && slice[j]._group === group) {
@@ -228,11 +260,14 @@ export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
           block.push({ kind: 'sub', label: it._sub })
           lastSub = it._sub
         }
+        if (it._status !== 'Completed' && it._status !== 'Paid') {
+          openTotal += Number(it.amount) || 0
+        }
         block.push({ kind: 'item', it })
         count++
         j++
       }
-      rows.push({ kind: 'group', label: group, count })
+      rows.push({ kind: 'group', label: group, catKey: groupCatKey, count, openTotal })
       rows.push(...block)
       i = j
     }
@@ -287,17 +322,38 @@ export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
 
   return (
     <>
-      <div className="card-block ar-page" style={{ marginTop: 20 }}>
+      <div className="card-block ar-page" style={{ marginTop: 0 }}>
         <div className="tb">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span className="ar-head-ic"><Icon name="bell" size={16} /></span>
-            <h3>{activeLabel}</h3>
-            <span className="pill pill-upcoming ar-count">{itemCount} reminder{itemCount !== 1 ? 's' : ''}</span>
+          <div className="ar-head-left">
+            <span className="ar-head-ic"><Icon name="bell" size={17} /></span>
+            <div className="ar-head-copy">
+              <div className="ar-head-line">
+                <h3>{activeLabel}</h3>
+                <span className="ar-count">{itemCount} reminder{itemCount !== 1 ? 's' : ''}</span>
+              </div>
+              <p className="ar-subline">
+                {ledger.outstanding > 0
+                  ? <><strong>{inr(ledger.outstanding)}</strong> outstanding</>
+                  : <>All obligations settled</>}
+                {ledger.overdue > 0 && (
+                  <>
+                    <span className="ar-sep" />
+                    <span className="is-overdue">{ledger.overdue} overdue</span>
+                  </>
+                )}
+                {ledger.dueWeek > 0 && (
+                  <>
+                    <span className="ar-sep" />
+                    <span>{ledger.dueWeek} due in 7 days</span>
+                  </>
+                )}
+              </p>
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="ar-head-actions">
             {hasFilters && (
               <button className="rem-btn sm" onClick={clearFilters}>
-                <Icon name="close" size={14} /> Clear Filters
+                <Icon name="close" size={14} /> Clear
               </button>
             )}
             <button className="rem-btn primary sm" onClick={onAdd}>
@@ -346,25 +402,27 @@ export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
           <table className="rem-table">
             <thead>
               <tr>
-                <th>Category</th>
                 <th>Reminder / Property / Item</th>
                 <th>Owner</th>
                 <th>Due Date</th>
                 <th>Renewal Date</th>
                 <th>Last Paid Date</th>
-                <th>Paid Amount</th>
+                <th className="ar-th-amount">Amount</th>
                 <th>Status</th>
-                <th>Action</th>
+                <th className="ar-th-action">Action</th>
               </tr>
             </thead>
             <tbody>
               {displayRows.length === 0 ? (
                 <tr className="ar-empty-row">
-                  <td colSpan={9}>
+                  <td colSpan={8}>
                     <div className="empty-state">
-                      <Icon name="bell" size={40} color="var(--rem-ink-soft)" />
+                      <Icon name="bell" size={44} color="var(--rem-ink-faint)" />
                       <div className="big">No reminders found</div>
                       <div className="small">Try adjusting your search or filters.</div>
+                      {hasFilters
+                        ? <button className="rem-btn sm" onClick={clearFilters}>Clear filters</button>
+                        : <button className="rem-btn primary sm" onClick={onAdd}><Icon name="plus" size={14} /> Add your first reminder</button>}
                     </div>
                   </td>
                 </tr>
@@ -372,11 +430,17 @@ export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
                 if (row.kind === 'group') {
                   return (
                     <tr className="rem-group-row" key={`g-${i}-${row.label}`}>
-                      <td colSpan={9}>
-                        <div className="ar-group-bar">
-                          <span className="rem-heading-label">{row.label}</span>
-                          {typeof row.count === 'number' && (
-                            <span className="pill pill-upcoming">{row.count} reminder{row.count !== 1 ? 's' : ''}</span>
+                      <td colSpan={8}>
+                        <div className="ar-group-cell">
+                          <span className="ar-group-ico">
+                            <Icon name={categoryIcon(row.catKey)} size={13} />
+                          </span>
+                          <div className="ar-group-bar">
+                            <span className="rem-heading-label">{row.label}</span>
+                            <span className="ar-group-count">{row.count} reminder{row.count !== 1 ? 's' : ''}</span>
+                          </div>
+                          {row.openTotal > 0 && (
+                            <span className="ar-group-total">{inr(row.openTotal)} due</span>
                           )}
                         </div>
                       </td>
@@ -386,7 +450,7 @@ export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
                 if (row.kind === 'sub') {
                   return (
                     <tr className="rem-subgroup-row" key={`s-${i}-${row.label}`}>
-                      <td colSpan={9}>
+                      <td colSpan={8}>
                         <span className="rem-heading-label sub">{row.label}</span>
                       </td>
                     </tr>
@@ -396,12 +460,6 @@ export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
                 const status = it._status
                 return (
                   <tr key={`i-${it._seq}`}>
-                    <td data-label="Category">
-                      <span className="ar-cat">
-                        <Icon name={categoryIcon(it.category)} size={14} />
-                        <span>{normalizeCategory(it.category)}</span>
-                      </span>
-                    </td>
                     <td>
                       <div
                         className="ar-title"
@@ -413,16 +471,26 @@ export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
                         <div className="ar-notes">{it.notes}</div>
                       )}
                       {it.transaction_id && (
-                        <div className="ar-notes" style={{ color: '#16a34a' }}>
+                        <div className="ar-notes" style={{ color: 'var(--rem-green)' }}>
                           Txn {it.transaction_id}{it.paidBy ? ` · Paid by ${it.paidBy}` : ''}
                         </div>
                       )}
                     </td>
-                    <td data-label="Owner"><span className="ar-val">{it.owner || '—'}</span></td>
-                    <td data-label="Due Date"><span className="ar-val">{it.due || '—'}</span></td>
-                    <td data-label="Renewal Date"><span className="ar-val">{it.renewal || '—'}</span></td>
-                    <td data-label="Last Paid Date"><span className="ar-val">{it.lastPaid || '—'}</span></td>
-                    <td data-label="Paid Amount"><span className="ar-val ar-val-amt">{it.paidAmount || '—'}</span></td>
+                    <td data-label="Owner"><span className="ar-owner">{it.owner || '—'}</span></td>
+                    <td data-label="Due">
+                      {it.due ? (() => {
+                        const rel = (status === 'Completed' || status === 'Paid') ? null : dueRelative(it._days)
+                        return (
+                          <span className="ar-due">
+                            <span className="ar-due-date">{it.due}</span>
+                            {rel && <span className={`ar-due-rel ${rel.cls}`}>{rel.text}</span>}
+                          </span>
+                        )
+                      })() : <span className="ar-val">—</span>}
+                    </td>
+                    <td data-label="Renewal"><span className="ar-val">{it.renewal || '—'}</span></td>
+                    <td data-label="Last paid"><span className="ar-val">{it.lastPaid || '—'}</span></td>
+                    <td data-label="Amount"><span className="ar-val ar-val-amt">{it.paidAmount || '—'}</span></td>
                     <td data-label="Status">
                       <span className="status-badge">
                         <span className={`status-dot ${statusDotClass(status)}`} />
@@ -431,13 +499,13 @@ export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
                     </td>
                     <td>
                       <div className="cell-actions">
-                        <button className="ar-action" title="Edit reminder" onClick={() => handleAction(it, 'edit')}>
+                        <button className="ar-action" title="Edit reminder" aria-label={`Edit ${it.title || 'reminder'}`} onClick={() => handleAction(it, 'edit')}>
                           <Icon name="edit" size={14} />
                         </button>
-                        <button className="ar-action" title="View history" onClick={() => handleAction(it, 'history')}>
+                        <button className="ar-action" title="View history" aria-label={`View history for ${it.title || 'reminder'}`} onClick={() => handleAction(it, 'history')}>
                           <Icon name="history" size={14} />
                         </button>
-                        <button className="ar-action danger" title="Delete reminder" onClick={() => handleAction(it, 'delete')}>
+                        <button className="ar-action danger" title="Delete reminder" aria-label={`Delete ${it.title || 'reminder'}`} onClick={() => handleAction(it, 'delete')}>
                           <Icon name="trash" size={14} />
                         </button>
                       </div>
@@ -451,7 +519,7 @@ export default function AllReminders({ onAdd, onEdit, onDelete, onHistory }) {
 
         {itemCount > 0 && (
           <div className="pagination">
-            <span style={{ fontSize: 12, color: 'var(--rem-ink-soft)' }}>
+            <span style={{ fontSize: 11.5, color: 'var(--rem-ink-faint)' }}>
               Showing {pageStart + 1}–{pageEnd} of {itemCount}
             </span>
             <div className="pages">

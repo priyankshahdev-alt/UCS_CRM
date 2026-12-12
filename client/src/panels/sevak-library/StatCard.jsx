@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react'
 // (IntersectionObserver never fires), so numbers appear immediately on mount.
 export default function StatCard({
   icon, label, value, sub, color, delay = 0,
-  dot = false, pct = null, trend = null, onClick = null
+  dot = false, pct = null, trend = null, onClick = null, currency = false
 }) {
   const numRef = useRef(null)
   const started = useRef(false)
@@ -58,7 +58,7 @@ export default function StatCard({
           {dot && <i className="stat-dot" />}
           {label}
         </span>
-        <strong className="stat-value" ref={numRef}>0</strong>
+        <strong className={`stat-value${currency ? ' currency' : ''}`} ref={numRef}>0</strong>
         <div className="stat-foot">
           {pct !== null && (
             <span className="stat-pct" title={`${pct}% of total applications`}>

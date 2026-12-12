@@ -1,7 +1,8 @@
 import cron from 'node-cron';
 import db from '../config/db.js';
 import groq, { GROQ_CHAT_MODEL } from '../config/groq.js';
-import { getFroWorkersByNgo, getUserNgoIds } from '../controllers/ngoAdminController.js';
+import { getFroWorkersByNgo, getUserNgoIds, bustStationCache } from '../controllers/ngoAdminController.js';
+import { upsertStationAssignment } from '../models/froStationAssignmentModel.js';
 import { getActiveGrants } from './temporaryAccessService.js';
 import { createGrant, extendGrant, revokeGrant } from './temporaryAccessInternal.js';
 import { normalizePhoneNumber, sendChatTextFast } from './reminderWhatsAppService.js';
@@ -1142,9 +1143,13 @@ export function parseQuickAssignBody(body) {
   let timePhrase = '';
   const timeMatch = text.match(QUICK_TIME_RE);
   if (timeMatch) {
-    timePhrase = timeMatch[0].trim();
+    const dayMatch = text.match(/\b(today|aaj|tomorrow|kal)\b/i);
+    timePhrase = [dayMatch ? dayMatch[0] : '', timeMatch[0].trim()].filter(Boolean).join(' ');
     text = `${text.slice(0, timeMatch.index)} ${text.slice(timeMatch.index + timeMatch[0].length)}`.trim();
   }
+
+  // Day words belong to the time phrase, not to the FRO/station names.
+  text = text.replace(/\b(today|aaj|tomorrow|kal)\b/gi, ' ').replace(/\s+/g, ' ').trim();
 
   text = text
     .replace(/^(mujhe|muje|please|plz|kindly)\s+/i, '')
@@ -1500,6 +1505,175 @@ async function handleReplaceCommand(ctx, fromQuery, toQuery) {
   );
 }
 
+function isTodayAssignmentsQuery(body) {
+  const t = normalizeText(body);
+  if (!/\b(?:aaj|ajj|aajj|aj|today)\b/.test(t)) return false;
+  if (/\bto\b/.test(t)) return false; // "maya to pooja aaj 8pm" is an assignment
+  if (/\b(?:revoke|hatao|jagah|jagha|dal(?:o|do)|daal(?:o|do)|assign\s*karo)\b/.test(t)) return false;
+  return /\b(?:assign|assignment|assignments|grant|grants|kaam)\b/.test(t);
+}
+
+async function handleTodayAssignments(ctx) {
+  const ngoIds = await getUserNgoIds(ctx.admin).catch(() => []);
+  const params = [];
+  let where = `(t.created_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date
+    AND t.status <> 'REVOKED'`;
+  if (ngoIds.length) {
+    params.push(ngoIds);
+    where += ` AND t.ngo_id = ANY($1::uuid[])`;
+  }
+  const { rows } = await db._pool.query(
+    `SELECT t.station, t.scope_type, t.allowed_count, t.starts_at, t.expires_at, t.status,
+            t.source, t.instructions, w.name AS fro_name
+       FROM temporary_data_assignments t
+       LEFT JOIN workers w ON w.id = t.working_fro_worker_id
+      WHERE ${where}
+      ORDER BY t.created_at DESC
+      LIMIT 30`,
+    params,
+  );
+
+  if (!rows.length) return replyWith(ctx, 'Aaj koi assignment nahi hua.', 'status');
+
+  const lines = [`📋 Aaj ke assignments (${rows.length}):`];
+  rows.forEach((g, i) => {
+    const scope = g.scope_type === 'STATION_HIGH_TIER'
+      ? `high${g.allowed_count ? ` ${g.allowed_count}` : ''}`
+      : g.scope_type === 'STATION_NORMAL'
+        ? 'normal'
+        : 'full';
+    const status = g.status === 'EXPIRED'
+      ? `expired (${formatIstTime(g.expires_at)})`
+      : `till ${formatIstTime(g.expires_at)}`;
+    lines.push(`${i + 1}. ${g.fro_name || 'FRO'} → ${g.station} — ${scope} — ${status}`);
+    if (g.instructions) lines.push(`   Task: ${g.instructions}`);
+  });
+  return replyWith(ctx, lines.join('\n'), 'status');
+}
+
+export function parseFreshStationBody(body) {
+  const text = String(body || '').trim();
+  const m = text.match(/^(.+?)\s+ko\s+(.*?)\s*(?:fresh|naya|nayi|new|khali|khaali|vacant)\s+station\s+(?:do|de\s*do|dena|dijiye|assign\s*(?:karo|kar|do)?)$/i);
+  if (!m) return null;
+  const froQuery = cleanPersonQuery(m[1]);
+  if (!froQuery) return null;
+  const tokens = String(m[2] || '')
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .filter((t) => !/^(?:ka|ke|ki|mein|me|se)$/i.test(t));
+  return { froQuery, tokens };
+}
+
+async function handleFreshStation(ctx, parsed) {
+  const ngoIds = await getUserNgoIds(ctx.admin).catch(() => []);
+  const froRes = await resolveFroInput(parsed.froQuery, ctx.admin, ngoIds);
+  const fro = froRes.match || (froRes.options.length === 1 ? froRes.options[0] : null);
+  if (!fro) {
+    if (froRes.options.length > 1) return replyWith(ctx, froOptionsReply(froRes.options));
+    return replyWith(ctx, `FRO “${parsed.froQuery}” nahi mila.`);
+  }
+
+  const { rows: ngos } = await db._pool.query(`SELECT id, name FROM ngos`);
+  let ngo = null;
+  let series = '';
+  for (const tok of parsed.tokens) {
+    const ngoMatch = ngos.find((n) => normalizeText(n.name) === normalizeText(tok));
+    if (ngoMatch) {
+      ngo = ngoMatch;
+      continue;
+    }
+    if (/^[a-z]{2,10}$/i.test(tok)) series = tok;
+  }
+
+  if (!ngo && series) {
+    const scope = ngoIds.length ? ngoIds : ngos.map((n) => n.id);
+    const { rows } = await db._pool.query(
+      `SELECT x.ngo_id, n.name
+         FROM fro_station_assignments x
+         JOIN ngos n ON n.id = x.ngo_id
+        WHERE x.station ~* ('^' || $1 || '-[0-9]+$')
+          AND x.ngo_id = ANY($2::uuid[])
+        GROUP BY x.ngo_id, n.name`,
+      [series, scope],
+    );
+    if (rows.length === 1) ngo = { id: rows[0].ngo_id, name: rows[0].name };
+  }
+
+  if (!ngo && fro.ngo_id) {
+    const named = ngos.find((n) => String(n.id) === String(fro.ngo_id));
+    ngo = named || { id: fro.ngo_id, name: null };
+  }
+  if (!ngo?.id) {
+    return replyWith(ctx, 'NGO clear nahi hai. Example: Maya ko BSCT ka BFD fresh station do.');
+  }
+  if (ngoIds.length && !ngoIds.some((id) => String(id) === String(ngo.id))) {
+    return replyWith(ctx, `Tumhare paas ${ngo.name || 'is NGO'} ka access nahi hai.`);
+  }
+
+  if (!series) {
+    const { rows } = await db._pool.query(
+      `SELECT split_part(x.station, '-', 1) AS prefix, count(*)::int AS n
+         FROM fro_station_assignments x
+        WHERE x.ngo_id = $1
+          AND x.fro_worker_id IS NULL
+          AND x.station ~ '^[A-Za-z]+-[0-9]+$'
+          AND NOT EXISTS (
+            SELECT 1 FROM temporary_data_assignments t
+             WHERE t.station = x.station AND t.ngo_id = x.ngo_id
+               AND t.status IN ('SCHEDULED','ACTIVE') AND t.expires_at > now()
+          )
+        GROUP BY 1
+        ORDER BY n DESC, prefix ASC
+        LIMIT 1`,
+      [ngo.id],
+    );
+    series = rows[0]?.prefix || '';
+  }
+  if (!series) return replyWith(ctx, `${ngo.name || 'Is NGO'} mein koi khali station nahi hai.`);
+
+  const { rows: stationRows } = await db._pool.query(
+    `SELECT x.station, x.ngo_id
+       FROM fro_station_assignments x
+      WHERE x.ngo_id = $1
+        AND x.fro_worker_id IS NULL
+        AND x.station ~* ('^' || $2 || '-[0-9]+$')
+        AND NOT EXISTS (
+          SELECT 1 FROM temporary_data_assignments t
+           WHERE t.station = x.station AND t.ngo_id = x.ngo_id
+             AND t.status IN ('SCHEDULED','ACTIVE') AND t.expires_at > now()
+        )
+      ORDER BY NULLIF(regexp_replace(x.station, '^.*?-', ''), '')::int DESC
+      LIMIT 1`,
+    [ngo.id, series],
+  );
+  const station = stationRows[0];
+  if (!station) {
+    return replyWith(
+      ctx,
+      `${ngo.name || 'Is NGO'} mein ${String(series).toUpperCase()} ka koi khali station nahi hai.`,
+    );
+  }
+
+  try {
+    await upsertStationAssignment(fro.id, station.ngo_id, station.station, ctx.admin.id);
+    bustStationCache();
+  } catch (error) {
+    return replyWith(ctx, `⚠️ Assign nahi hua: ${error?.message || error}`);
+  }
+
+  return replyWith(
+    ctx,
+    [
+      '✅ Fresh station assigned!',
+      '',
+      `${fro.name} → ${station.station}${ngo.name ? ` (${ngo.name})` : ''}`,
+      'Type: Permanent',
+    ].join('\n'),
+    'assign',
+  );
+}
+
 async function handleQuickAssign(ctx, parsed) {
   const ngoIds = await getUserNgoIds(ctx.admin).catch(() => []);
   const baseDate = messageDate(ctx.row);
@@ -1672,6 +1846,11 @@ async function processInbound(row, commandId, config) {
     }
     clearPendingChoice(phone);
   }
+
+  if (isTodayAssignmentsQuery(body)) return handleTodayAssignments(ctx);
+
+  const fresh = parseFreshStationBody(body);
+  if (fresh) return handleFreshStation(ctx, fresh);
 
   const replace = parseReplaceBody(body);
   if (replace) return handleReplaceCommand(ctx, replace.from, replace.to);

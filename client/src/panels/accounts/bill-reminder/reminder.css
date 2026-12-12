@@ -1,31 +1,38 @@
 .panel-accounts .rem-app{
-  --rem-bg: #f4f7fb;
+  --rem-bg: #f5f6f8;
   --rem-white: #ffffff;
-  --rem-blue: #2563eb;
-  --rem-blue-dark: #1d4ed8;
-  --rem-blue-soft: #eff6ff;
-  --rem-line: #e2e8f0;
-  --rem-ink: #0f172a;
-  --rem-ink-soft: #64748b;
-  --rem-green: #16a34a;
-  --rem-green-soft: #f0fdf4;
-  --rem-amber: #d97706;
-  --rem-amber-soft: #fffbeb;
-  --rem-red: #dc2626;
-  --rem-red-soft: #fef2f2;
-  --rem-gray: #6b7280;
-  --rem-gray-soft: #f3f4f6;
-  --rem-cyan: #0891b2;
-  --rem-cyan-soft: #ecfeff;
-  --rem-violet: #7c3aed;
-  --rem-violet-soft: #f5f3ff;
-  --rem-radius: 12px;
-  --rem-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --rem-blue: #1d4ed8;
+  --rem-blue-dark: #1e3a8a;
+  --rem-blue-soft: #eef3ff;
+  --rem-line: #e3e6ec;
+  --rem-line-strong: #cfd5df;
+  --rem-ink: #101828;
+  --rem-ink-soft: #5c6675;
+  --rem-ink-faint: #6b7280;
+  --rem-green: #15803d;
+  --rem-green-soft: #eefaf1;
+  --rem-amber: #b45309;
+  --rem-amber-soft: #fdf6e8;
+  --rem-red: #c02626;
+  --rem-red-soft: #fdf1f1;
+  --rem-gray: #5c6675;
+  --rem-gray-soft: #f2f4f7;
+  --rem-cyan: #0e7490;
+  --rem-cyan-soft: #ecfbfd;
+  --rem-violet: #6d28d9;
+  --rem-violet-soft: #f5f2ff;
+  --rem-radius: 16px;
+  --rem-radius-sm: 10px;
+  --rem-shadow: 0 1px 2px rgba(16, 24, 40, .04), 0 18px 44px -34px rgba(16, 24, 40, .28);
+  --rem-font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--rem-font);
+  font-size: 13px;
+  line-height: 1.5;
   color: var(--rem-ink);
   background: var(--rem-bg);
   min-height: 100vh;
   box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
 }
 
 .panel-accounts .rem-app *,.panel-accounts .rem-app *::before,.panel-accounts .rem-app *::after{ box-sizing: border-box; }
@@ -116,21 +123,24 @@
 
 .panel-accounts .rem-app .rem-btn{
   display: inline-flex; align-items: center; gap: 6px;
-  padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600;
+  padding: 8px 14px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
   border: 1px solid var(--rem-line); background: var(--rem-white);
   color: var(--rem-ink); cursor: pointer; white-space: nowrap;
-  transition: all .12s ease;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .15s ease;
+  font-family: inherit;
 }
-.panel-accounts .rem-app .rem-btn:hover{ border-color: var(--rem-blue); color: var(--rem-blue-dark); background: var(--rem-blue-soft); }
-.panel-accounts .rem-app .rem-btn.primary{ background: var(--rem-blue); border-color: var(--rem-blue); color: #fff; }
-.panel-accounts .rem-app .rem-btn.primary:hover{ background: var(--rem-blue-dark); color: #fff; }
-.panel-accounts .rem-app .rem-btn.danger{ background: var(--rem-red-soft); border-color: #fecaca; color: var(--rem-red); }
-.panel-accounts .rem-app .rem-btn.danger:hover{ background: var(--rem-red); color: #fff; border-color: var(--rem-red); }
-.panel-accounts .rem-app .rem-btn.ghost{ background: transparent; border-color: transparent; }
-.panel-accounts .rem-app .rem-btn:disabled{ opacity: .55; cursor: not-allowed; }
-.panel-accounts .rem-app .rem-btn.sm{ padding: 5px 10px; font-size: 12px; }
-.panel-accounts .rem-app .rem-btn.success{ background: var(--rem-green-soft); border-color: #bbf7d0; color: var(--rem-green); }
-.panel-accounts .rem-app .rem-btn.success:hover{ background: var(--rem-green); color: #fff; border-color: var(--rem-green); }
+.panel-accounts .rem-app .rem-btn:hover{ border-color: var(--rem-line-strong); color: var(--rem-ink); background: var(--rem-gray-soft); }
+.panel-accounts .rem-app .rem-btn:focus-visible{ outline: none; box-shadow: 0 0 0 3px rgba(29, 78, 216, .18); border-color: var(--rem-blue); }
+.panel-accounts .rem-app .rem-btn.primary{ background: var(--rem-blue); border-color: var(--rem-blue); color: #fff; box-shadow: 0 1px 2px rgba(29, 78, 216, .25); }
+.panel-accounts .rem-app .rem-btn.primary:hover{ background: var(--rem-blue-dark); border-color: var(--rem-blue-dark); color: #fff; box-shadow: 0 6px 16px -10px rgba(29, 78, 216, .7); }
+.panel-accounts .rem-app .rem-btn.danger{ background: var(--rem-white); border-color: #eccaca; color: var(--rem-red); }
+.panel-accounts .rem-app .rem-btn.danger:hover{ background: var(--rem-red-soft); color: var(--rem-red); border-color: #dfb3b3; }
+.panel-accounts .rem-app .rem-btn.ghost{ background: transparent; border-color: transparent; color: var(--rem-ink-soft); }
+.panel-accounts .rem-app .rem-btn.ghost:hover{ background: var(--rem-gray-soft); color: var(--rem-ink); }
+.panel-accounts .rem-app .rem-btn:disabled{ opacity: .5; cursor: not-allowed; box-shadow: none; }
+.panel-accounts .rem-app .rem-btn.sm{ padding: 6px 10px; font-size: 11.5px; border-radius: 9px; }
+.panel-accounts .rem-app .rem-btn.success{ background: var(--rem-white); border-color: #cbe8d5; color: var(--rem-green); }
+.panel-accounts .rem-app .rem-btn.success:hover{ background: var(--rem-green-soft); color: var(--rem-green); border-color: #b3dbc0; }
 
 .panel-accounts .rem-app .rem-content{ padding: 24px; }
 
@@ -156,50 +166,52 @@
 .panel-accounts .rem-app .card-block{
   background: var(--rem-white); border: 1px solid var(--rem-line);
   border-radius: var(--rem-radius); box-shadow: var(--rem-shadow);
-  margin-bottom: 24px; overflow: hidden;
+  margin-bottom: 20px; overflow: hidden;
 }
 .panel-accounts .rem-app .card-block .tb{
-  padding: 14px 18px; border-bottom: 1px solid var(--rem-line);
+  padding: 16px 18px; border-bottom: 1px solid var(--rem-line);
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
 }
-.panel-accounts .rem-app .card-block .tb h3{ margin: 0; font-size: 15px; color: var(--rem-ink); }
-.panel-accounts .rem-app .card-block .tb .ln{ font-size: 12px; color: var(--rem-ink-soft); }
+.panel-accounts .rem-app .card-block .tb h3{ margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.015em; color: var(--rem-ink); }
+.panel-accounts .rem-app .card-block .tb .ln{ font-size: 11.5px; color: var(--rem-ink-soft); }
 
 .panel-accounts .rem-app .table-wrap{ overflow-x: auto; }
 .panel-accounts .rem-app .rem-table{
-  width: 100%; border-collapse: collapse; font-size: 12px; min-width: 1100px;
+  width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 1100px;
+  font-variant-numeric: tabular-nums;
 }
 .panel-accounts .rem-app .rem-table thead th{
   position: sticky; top: 0; z-index: 5;
-  background: var(--rem-blue-soft); color: var(--rem-blue-dark);
-  text-align: left; padding: 8px 10px; font-size: 10px; font-weight: 700;
-  text-transform: uppercase; letter-spacing: .04em;
+  background: #f8f9fb; color: var(--rem-ink-faint);
+  text-align: left; padding: 10px 12px; font-size: 10px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .08em;
   border-bottom: 1px solid var(--rem-line); white-space: nowrap; cursor: pointer;
   user-select: none;
 }
-.panel-accounts .rem-app .rem-table thead th.sortable:hover{ background: #dbeafe; }
-.panel-accounts .rem-app .rem-table tbody td{ padding: 7px 10px; border-bottom: 1px solid var(--rem-line); white-space: nowrap; color: var(--rem-ink); }
-.panel-accounts .rem-app .rem-table tbody tr:hover{ background: var(--rem-blue-soft); }
+.panel-accounts .rem-app .rem-table thead th.sortable:hover{ background: var(--rem-gray-soft); }
+.panel-accounts .rem-app .rem-table tbody td{ padding: 12px; border-bottom: 1px solid var(--rem-line); white-space: nowrap; color: var(--rem-ink); vertical-align: middle; }
+.panel-accounts .rem-app .rem-table tbody tr:hover{ background: #f8fafc; }
 .panel-accounts .rem-app .rem-table tbody tr.rem-group-row td{
-  background: var(--rem-ink); color: #fff; font-weight: 700;
-  padding: 9px 12px; font-size: 12px; letter-spacing: .02em;
+  background: #f7f8fa; color: var(--rem-ink); font-weight: 700;
+  padding: 10px 12px; font-size: 12px; letter-spacing: -.005em;
 }
 .panel-accounts .rem-app .rem-table tbody tr.rem-subgroup-row td{
-  background: var(--rem-gray-soft); color: var(--rem-ink); font-weight: 600;
-  padding: 6px 12px 6px 28px; font-size: 12px;
+  background: var(--rem-white); color: var(--rem-ink-soft); font-weight: 600;
+  padding: 8px 12px 6px 30px; font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase;
 }
 .panel-accounts .rem-app .sort-arrow{ font-size: 9px; margin-left: 3px; opacity: .6; }
 
 .panel-accounts .rem-app .toolbar{
-  display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
-  padding: 14px 18px; border-bottom: 1px solid var(--rem-line); background: #fbfdff;
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 12px 18px; border-bottom: 1px solid var(--rem-line); background: var(--rem-white);
 }
 .panel-accounts .rem-app .rem-input,.panel-accounts .rem-app .rem-select{
-  padding: 8px 12px; border: 1px solid var(--rem-line); border-radius: 8px;
-  font-size: 13px; color: var(--rem-ink); background: #fff; outline: none;
-  font-family: inherit;
+  padding: 8px 12px; border: 1px solid var(--rem-line); border-radius: 10px;
+  font-size: 12.5px; color: var(--rem-ink); background: #fff; outline: none;
+  font-family: inherit; transition: border-color .15s ease, box-shadow .15s ease;
 }
-.panel-accounts .rem-app .rem-input:focus,.panel-accounts .rem-app .rem-select:focus{ border-color: var(--rem-blue); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+.panel-accounts .rem-app .rem-select{ padding-right: 30px; appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235c6675' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 11px center; }
+.panel-accounts .rem-app .rem-input:focus,.panel-accounts .rem-app .rem-select:focus{ border-color: var(--rem-blue); box-shadow: 0 0 0 3px rgba(29,78,216,.13); }
 .panel-accounts .rem-app .search-input{ min-width: 220px; }
 
 .panel-accounts .rem-app .pagination{
@@ -208,20 +220,22 @@
 }
 .panel-accounts .rem-app .pages{ display: flex; align-items: center; gap: 4px; }
 .panel-accounts .rem-app .page-btn{
-  min-width: 30px; height: 30px; padding: 0 8px; border-radius: 6px;
-  border: 1px solid var(--rem-line); background: #fff; font-size: 12px; cursor: pointer; color: var(--rem-ink);
+  min-width: 30px; height: 30px; padding: 0 8px; border-radius: 8px;
+  border: 1px solid var(--rem-line); background: #fff; font-size: 11.5px; cursor: pointer; color: var(--rem-ink-soft);
+  transition: border-color .13s ease, color .13s ease, background .13s ease;
 }
-.panel-accounts .rem-app .page-btn.active{ background: var(--rem-blue); border-color: var(--rem-blue); color: #fff; }
+.panel-accounts .rem-app .page-btn:hover:not(:disabled){ border-color: var(--rem-line-strong); color: var(--rem-ink); background: var(--rem-gray-soft); }
+.panel-accounts .rem-app .page-btn.active{ background: var(--rem-ink); border-color: var(--rem-ink); color: #fff; font-weight: 600; }
 .panel-accounts .rem-app .page-btn:disabled{ opacity: .4; cursor: not-allowed; }
 
 .panel-accounts .rem-app .pill{
-  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 99px;
-  font-size: 10px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 99px;
+  font-size: 10.5px; font-weight: 600; line-height: 1.4;
 }
 .panel-accounts .rem-app .pill-overdue{ background: var(--rem-red-soft); color: var(--rem-red); }
 .panel-accounts .rem-app .pill-due-today{ background: var(--rem-amber-soft); color: var(--rem-amber); }
-.panel-accounts .rem-app .pill-due-soon{ background: #fef3c7; color: #b45309; }
-.panel-accounts .rem-app .pill-upcoming{ background: var(--rem-blue-soft); color: var(--rem-blue-dark); }
+.panel-accounts .rem-app .pill-due-soon{ background: #fdf4e4; color: var(--rem-amber); }
+.panel-accounts .rem-app .pill-upcoming{ background: var(--rem-gray-soft); color: var(--rem-ink-soft); }
 .panel-accounts .rem-app .pill-completed{ background: var(--rem-green-soft); color: var(--rem-green); }
 .panel-accounts .rem-app .pill-snoozed{ background: var(--rem-violet-soft); color: var(--rem-violet); }
 .panel-accounts .rem-app .pill-neutral{ background: var(--rem-gray-soft); color: var(--rem-gray); }
@@ -265,37 +279,38 @@
   display: flex; align-items: flex-start; justify-content: center; padding: 40px 16px; overflow-y: auto;
 }
 .panel-accounts .rem-app .modal{
-  background: #fff; border-radius: 14px; width: 100%; max-width: 520px;
-  box-shadow: 0 20px 60px rgba(0,0,0,.2); overflow: hidden; margin: auto 0;
-  border: 1px solid rgba(99,102,241,.1);
+  background: #fff; border-radius: 18px; width: 100%; max-width: 520px;
+  box-shadow: 0 24px 70px rgba(16,24,40,.22); overflow: hidden; margin: auto 0;
+  border: 1px solid var(--rem-line);
 }
-.panel-accounts .rem-app .modal.drawer{ max-width: 520px; margin-left: auto; margin-right: 0; border-radius: 14px 0 0 14px; }
+.panel-accounts .rem-app .modal.drawer{ max-width: 520px; margin-left: auto; margin-right: 0; border-radius: 18px 0 0 18px; }
 .panel-accounts .rem-app .modal-head{
-  padding: 12px 20px; border-bottom: 1px solid var(--rem-line);
+  padding: 16px 20px; border-bottom: 1px solid var(--rem-line);
   display: flex; align-items: center; justify-content: space-between;
-  background: linear-gradient(135deg, #6366f1 0%, #3b82f6 100%);
+  background: var(--rem-white);
 }
-.panel-accounts .rem-app .modal-head h3{ margin: 0; font-size: 16px; color: #fff; font-weight: 600; }
-.panel-accounts .rem-app .modal-x{ border: none; background: transparent; font-size: 20px; cursor: pointer; color: rgba(255,255,255,.8); line-height: 1; }
-.panel-accounts .rem-app .modal-x:hover{ color: #fff; }
-.panel-accounts .rem-app .modal-body{ padding: 14px 20px; max-height: 70vh; overflow-y: auto; background: linear-gradient(180deg, #f8faff 0%, #fff 100%); }
-.panel-accounts .rem-app .modal-foot{ padding: 12px 20px; border-top: 1px solid var(--rem-line); display: flex; justify-content: flex-end; gap: 8px; background: #f8faff; }
+.panel-accounts .rem-app .modal-head h3{ margin: 0; font-size: 15px; color: var(--rem-ink); font-weight: 700; letter-spacing: -.01em; display: inline-flex; align-items: center; gap: 8px; }
+.panel-accounts .rem-app .modal-x{ border: none; background: transparent; font-size: 20px; cursor: pointer; color: var(--rem-ink-faint); line-height: 1; width: 28px; height: 28px; border-radius: 8px; }
+.panel-accounts .rem-app .modal-x:hover{ color: var(--rem-ink); background: var(--rem-gray-soft); }
+.panel-accounts .rem-app .modal-body{ padding: 16px 20px; max-height: 70vh; overflow-y: auto; background: var(--rem-white); }
+.panel-accounts .rem-app .modal-foot{ padding: 13px 20px; border-top: 1px solid var(--rem-line); display: flex; justify-content: flex-end; gap: 8px; background: #fafbfc; }
 
 .panel-accounts .rem-app .form-grid{ display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .panel-accounts .rem-app .form-grid .full{ grid-column: 1 / -1; }
 .panel-accounts .rem-app .form-row{ display: flex; flex-direction: column; gap: 5px; }
-.panel-accounts .rem-app .form-row label{ font-size: 11px; font-weight: 600; color: #6366f1; }
+.panel-accounts .rem-app .form-row label{ font-size: 11px; font-weight: 600; color: var(--rem-ink-soft); letter-spacing: .01em; }
 .panel-accounts .rem-app .form-row input,.panel-accounts .rem-app .form-row select,.panel-accounts .rem-app .form-row textarea{
-  padding: 7px 10px; border: 1px solid #e0e7ff; border-radius: 8px;
-  font-size: 13px; color: var(--rem-ink); background: #fff; outline: none; font-family: inherit;
+  padding: 8px 10px; border: 1px solid var(--rem-line); border-radius: 10px;
+  font-size: 12.5px; color: var(--rem-ink); background: #fff; outline: none; font-family: inherit;
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
 .panel-accounts .rem-app .form-row input:focus,.panel-accounts .rem-app .form-row select:focus,.panel-accounts .rem-app .form-row textarea:focus{
-  border-color: #6366f1; box-shadow: 0 0 0 3px rgba(99,102,241,.15);
+  border-color: var(--rem-blue); box-shadow: 0 0 0 3px rgba(29,78,216,.13);
 }
-.panel-accounts .rem-app .modal .rem-btn.primary{ background: linear-gradient(135deg, #6366f1, #3b82f6); border: none; color: #fff; font-weight: 600; }
-.panel-accounts .rem-app .modal .rem-btn.primary:hover{ background: linear-gradient(135deg, #4f46e5, #2563eb); }
-.panel-accounts .rem-app .modal .rem-btn{ border: 1px solid #e0e7ff; color: #6366f1; }
-.panel-accounts .rem-app .modal .rem-btn:hover{ background: #eef2ff; border-color: #c7d2fe; }
+.panel-accounts .rem-app .modal .rem-btn.primary{ background: var(--rem-blue); border: 1px solid var(--rem-blue); color: #fff; font-weight: 600; }
+.panel-accounts .rem-app .modal .rem-btn.primary:hover{ background: var(--rem-blue-dark); border-color: var(--rem-blue-dark); }
+.panel-accounts .rem-app .modal .rem-btn{ border: 1px solid var(--rem-line); color: var(--rem-ink-soft); }
+.panel-accounts .rem-app .modal .rem-btn:hover{ background: var(--rem-gray-soft); border-color: var(--rem-line-strong); }
 
 .panel-accounts .rem-app .detail-sections{ display: flex; flex-direction: column; gap: 18px; }
 .panel-accounts .rem-app .detail-sec h4{ margin: 0 0 10px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--rem-blue-dark); }
@@ -376,6 +391,25 @@
 .panel-accounts .rem-app .notif-test{ border-top: 1px solid var(--rem-line); }
 
 /* notification toast in-app */
+.panel-accounts .rem-app .rem-toasts{
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  max-width: min(360px, calc(100vw - 32px));
+}
+@media (max-width: 640px) {
+  .panel-accounts .rem-app .rem-toasts{
+    left: 12px;
+    right: 12px;
+    bottom: 16px;
+    max-width: none;
+  }
+}
 .panel-accounts .rem-app .alarm-toast{
   position: fixed; bottom: 24px; right: 24px; z-index: 9999;
   background: #fff; border: 1px solid var(--rem-line); border-radius: 14px;
@@ -666,106 +700,131 @@
 .panel-accounts .rem-app{
   min-height: auto;
   border: 1px solid var(--rem-line);
-  border-radius: 14px;
+  border-radius: 18px;
   overflow: hidden;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .03);
 }
 .panel-accounts .rem-app .rem-toolbar{
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "brand tabs actions";
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-  padding: 14px 18px 12px;
+  gap: 22px;
+  padding: 0 20px;
   border-bottom: 1px solid var(--rem-line);
-  background:
-    radial-gradient(1200px 140px at 0% 0%, rgba(37, 99, 235, .06), transparent 60%),
-    var(--rem-white);
+  background: var(--rem-white);
 }
 /* Brand bar */
 .panel-accounts .rem-app .rem-brandbar{
+  grid-area: brand;
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-right: auto;
+  gap: 12px;
   min-width: 0;
+  padding: 14px 0;
 }
 .panel-accounts .rem-app .rem-brandbar-mark{
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
-  background: linear-gradient(135deg, #2563eb, #3b82f6);
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--rem-ink);
   color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 12px -4px rgba(37, 99, 235, .55);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, .14);
 }
 .panel-accounts .rem-app .rem-brandbar-txt{
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
 }
 .panel-accounts .rem-app .rem-brandbar-title{
-  font-size: 14.5px;
-  font-weight: 800;
-  letter-spacing: -.01em;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -.02em;
   color: var(--rem-ink);
   white-space: nowrap;
+  line-height: 1.25;
 }
 .panel-accounts .rem-app .rem-brandbar-sub{
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: .09em;
-  color: var(--rem-blue);
+  letter-spacing: .14em;
+  color: var(--rem-ink-faint);
+  line-height: 1.2;
 }
 .panel-accounts .rem-app .rem-brandbar-date{
-  margin-left: 6px;
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--rem-ink-soft);
-  background: #f1f5f9;
-  border: 1px solid var(--rem-line);
-  padding: 4px 10px;
-  border-radius: 99px;
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--rem-ink-faint);
+  background: transparent;
+  border: 0;
+  padding: 0;
   white-space: nowrap;
   flex-shrink: 0;
 }
+.panel-accounts .rem-app .rem-brandbar-date::before{
+  content: "";
+  display: inline-block;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--rem-line-strong);
+  margin-right: 9px;
+  vertical-align: middle;
+}
 /* Tabs */
 .panel-accounts .rem-app .rem-tabs{
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  background: #eef2f7;
-  border: 1px solid var(--rem-line);
-  border-radius: 13px;
-  padding: 4px;
+  grid-area: tabs;
+  display: flex;
+  align-items: stretch;
+  gap: 24px;
+  align-self: stretch;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
 }
 .panel-accounts .rem-app .rem-tab{
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 8px 14px;
-  border-radius: 10px;
+  padding: 0 1px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--rem-ink-soft);
+  color: var(--rem-ink-faint);
   text-decoration: none;
-  border: 1px solid transparent;
   white-space: nowrap;
-  transition: color .16s ease, background .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+  transition: color .16s ease;
 }
 .panel-accounts .rem-app .rem-tab:hover{
-  color: var(--rem-blue-dark);
-  background: rgba(37, 99, 235, .07);
+  color: var(--rem-ink);
+  background: transparent;
 }
 .panel-accounts .rem-app .rem-tab.active{
-  background: var(--rem-white);
-  color: var(--rem-blue-dark);
-  border-color: #d7dfea;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, .08), 0 4px 10px -6px rgba(37, 99, 235, .3);
+  background: transparent;
+  color: var(--rem-ink);
+  border-color: transparent;
+  box-shadow: none;
+}
+.panel-accounts .rem-app .rem-tab.active::after{
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--rem-blue);
 }
 .panel-accounts .rem-app .rem-tab .tab-badge{
   display: inline-flex;
@@ -776,82 +835,111 @@
   padding: 0 5px;
   border-radius: 99px;
   font-size: 9.5px;
-  font-weight: 800;
+  font-weight: 700;
   line-height: 1;
+  background: var(--rem-gray-soft);
+  color: var(--rem-ink-soft);
 }
+.panel-accounts .rem-app .rem-tab .tab-short{ display: none; }
+.panel-accounts .rem-app .rem-tab .tab-long{ display: inline; }
+.panel-accounts .rem-app .rem-toolbar .rem-btn-short{ display: none; }
 .panel-accounts .rem-app .rem-tab .tab-badge.red{
-  background: var(--rem-red);
-  color: #fff;
-  box-shadow: 0 2px 6px -1px rgba(220, 38, 38, .5);
+  background: var(--rem-red-soft);
+  color: var(--rem-red);
+  box-shadow: none;
 }
 .panel-accounts .rem-app .rem-tab .tab-badge.blue{
-  background: var(--rem-blue);
-  color: #fff;
-  box-shadow: 0 2px 6px -1px rgba(37, 99, 235, .5);
+  background: var(--rem-blue-soft);
+  color: var(--rem-blue-dark);
+  box-shadow: none;
 }
 .panel-accounts .rem-app .rem-content{
   padding: 18px 18px 26px;
+  background: var(--rem-bg);
 }
 .panel-accounts .rem-app .rem-actions{
+  grid-area: actions;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   flex-wrap: wrap;
+  padding: 14px 0;
 }
 .panel-accounts .rem-app .rem-toolbar .rem-btn{
-  background: linear-gradient(180deg, #fff, #f8fafc);
-  color: var(--rem-ink);
+  background: transparent;
+  border-color: transparent;
+  color: var(--rem-ink-soft);
+  box-shadow: none;
 }
 .panel-accounts .rem-app .rem-toolbar .rem-btn:hover{
-  border-color: var(--rem-blue);
-  color: var(--rem-blue-dark);
-  background: var(--rem-blue-soft);
-  box-shadow: 0 3px 10px -6px rgba(37, 99, 235, .4);
+  border-color: transparent;
+  color: var(--rem-ink);
+  background: var(--rem-gray-soft);
+  box-shadow: none;
 }
 
 /* ================================================================== */
 /*  Responsive: embedded tabs + toolbar                                */
 /* ================================================================== */
-@media (max-width: 900px) {
+@media (max-width: 1000px) {
   .panel-accounts .rem-app .rem-toolbar{
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    padding: 12px 12px 10px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand actions"
+      "tabs tabs";
+    gap: 0 16px;
+    padding: 0 16px;
   }
-  .panel-accounts .rem-app .rem-brandbar{
-    margin-right: 0;
-  }
-  .panel-accounts .rem-app .rem-brandbar-date{
-    margin-left: auto;
-  }
+  .panel-accounts .rem-app .rem-brandbar{ padding: 13px 0 10px; }
   .panel-accounts .rem-app .rem-tabs{
-    width: 100%;
-    box-sizing: border-box;
-    flex-wrap: wrap;
+    gap: 22px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-top: 0;
+    padding: 2px 0 0;
   }
-  .panel-accounts .rem-app .rem-tab{
-    flex: 1 1 auto;
-    justify-content: center;
-    padding: 8px 10px;
-    font-size: 12.5px;
-  }
-  .panel-accounts .rem-app .rem-actions{
-    width: 100%;
-    justify-content: flex-end;
-  }
+  .panel-accounts .rem-app .rem-tabs::-webkit-scrollbar{ display: none; }
+  .panel-accounts .rem-app .rem-tab{ padding: 10px 1px 12px; }
+  .panel-accounts .rem-app .rem-actions{ padding: 9px 0; }
 }
 @media (max-width: 640px) {
   .panel-accounts .rem-app .rem-content{
     padding: 12px 12px 20px;
   }
+  .panel-accounts .rem-app .rem-toolbar{
+    padding: 0 12px;
+  }
+  .panel-accounts .rem-app .rem-brandbar{ gap: 10px; padding: 12px 0 9px; }
+  .panel-accounts .rem-app .rem-brandbar-mark{ width: 34px; height: 34px; border-radius: 9px; }
+  .panel-accounts .rem-app .rem-brandbar-title{ font-size: 14.5px; }
+  .panel-accounts .rem-app .rem-brandbar-sub{ display: none; }
+  .panel-accounts .rem-app .rem-brandbar-date{ display: none; }
+  .panel-accounts .rem-app .rem-tabs{
+    gap: 14px;
+    padding-right: 4px;
+  }
   .panel-accounts .rem-app .rem-tab{
-    font-size: 12px;
-    padding: 8px;
+    font-size: 11.5px;
+    padding: 9px 1px 11px;
     gap: 5px;
   }
-  .panel-accounts .rem-app .rem-btn{
-    font-size: 12px;
-    padding: 7px 10px;
+  .panel-accounts .rem-app .rem-tab > svg{ display: none; }
+  .panel-accounts .rem-app .rem-tab .tab-long{ display: none; }
+  .panel-accounts .rem-app .rem-tab .tab-short{ display: inline; }
+  .panel-accounts .rem-app .rem-tab .tab-badge{ min-width: 16px; height: 16px; font-size: 9px; }
+  .panel-accounts .rem-app .rem-tab .tab-badge.blue{ display: none; }
+  .panel-accounts .rem-app .rem-actions{ padding: 10px 0; }
+  .panel-accounts .rem-app .rem-actions .rem-btn{
+    width: auto;
+    height: 32px;
+    padding: 0 9px;
+    gap: 4px;
+    justify-content: center;
+    border: 1px solid var(--rem-line);
+    border-radius: 9px;
+    font-size: 10.5px;
+    font-weight: 600;
   }
+  .panel-accounts .rem-app .rem-actions .rem-btn-txt{ display: none; }
+  .panel-accounts .rem-app .rem-actions .rem-btn-short{ display: inline; }
 }

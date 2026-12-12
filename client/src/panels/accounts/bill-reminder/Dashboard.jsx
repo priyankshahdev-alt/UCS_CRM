@@ -98,13 +98,6 @@ const CATEGORY_TILE_COLORS = {
   GAS_PIPELINE: { bg: '#fff7ed', border: '#fdba74', iconBg: '#ffedd5', color: '#ea580c' },
 }
 
-const TILE_STATUSES = [
-  { key: 'overdue', label: 'Overdue', color: '#dc2626', soft: '#fee2e2' },
-  { key: 'dueToday', label: 'Due Today', color: '#ea580c', soft: '#ffedd5' },
-  { key: 'upcoming', label: 'Upcoming', color: '#2563eb', soft: '#dbeafe' },
-  { key: 'paidToday', label: 'Paid', color: '#16a34a', soft: '#dcfce7' },
-]
-
 const CAT_FILTERS = [
   { key: 'all', label: 'All' },
   { key: 'overdue', label: 'Overdue' },
@@ -277,10 +270,9 @@ export default function Dashboard() {
   const paidPct = monthlyTotal > 0 ? (summary.paidAmt / monthlyTotal) * 100 : 0
   const pendingPct = monthlyTotal > 0 ? (summary.pendingAmt / monthlyTotal) * 100 : 0
   const overduePct = monthlyTotal > 0 ? (summary.overdueAmt / monthlyTotal) * 100 : 0
-  const monthlyPct = Math.round(paidPct)
 
   const kpiCards = [
-    { key: 'total', label: 'Total Obligations', icon: 'money', num: formatCurrency(monthlyTotal), count: summary.total, barW: paidPct, barC: 'linear-gradient(90deg,#34d399,#10b981)', icoBg: 'var(--rem-blue-soft)', icoColor: 'var(--rem-blue)', tip: 'All obligations due this calendar month', ring: true },
+    { key: 'total', label: 'Total Obligations', icon: 'rupee', num: formatCurrency(monthlyTotal), count: summary.total, barW: paidPct, barC: 'linear-gradient(90deg,#34d399,#10b981)', icoBg: 'var(--rem-blue-soft)', icoColor: 'var(--rem-blue)', tip: 'All obligations due this calendar month' },
     { key: 'paid', label: 'Paid', icon: 'check', num: formatCurrency(summary.paidAmt), count: summary.paid, barW: paidPct, barC: 'var(--rem-green)', icoBg: 'var(--rem-green-soft)', icoColor: 'var(--rem-green)', tip: 'Payments completed this month' },
     { key: 'pending', label: 'Pending', icon: 'clock', num: formatCurrency(summary.pendingAmt), count: summary.pending, barW: pendingPct, barC: 'var(--rem-amber)', icoBg: 'var(--rem-amber-soft)', icoColor: 'var(--rem-amber)', tip: 'Due but not yet paid this month' },
     { key: 'overdue', label: 'Overdue', icon: 'alert', num: formatCurrency(summary.overdueAmt), count: summary.overdue, barW: overduePct, barC: 'var(--rem-red)', icoBg: 'var(--rem-red-soft)', icoColor: 'var(--rem-red)', tip: 'Obligations passed their due date this month' },
@@ -325,8 +317,8 @@ export default function Dashboard() {
   return (
     <div className="dash-container">
       <div className="dash-header">
-        <h2>PAYMENT CONTROL CENTER</h2>
-        <p>Track payments, forecast upcoming expenses and review obligations at a glance.</p>
+        <h2>{new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })} at a glance</h2>
+        <p>Track payments, forecast upcoming expenses and review obligations.</p>
       </div>
 
       {/* KPI cards */}
@@ -335,11 +327,6 @@ export default function Dashboard() {
           <div key={k.key} className={`kpi-card kpi-${k.key}`} title={k.tip}>
             <div className="kpi-top">
               <div className="kpi-ico" style={{ background: k.icoBg, color: k.icoColor }}><Icon name={k.icon} size={18} /></div>
-              {k.ring ? (
-                <div className="kpi-ring" style={{ '--pct': `${paidPct}%` }} title={`${monthlyPct}% of monthly obligations paid`}>
-                  <div className="kpi-ring-inner"><span>{monthlyPct}%</span></div>
-                </div>
-              ) : null}
             </div>
             <div className="kpi-label">{k.label}</div>
             <div className={`kpi-num ${k.key === 'overdue' ? 'kpi-num-danger' : ''}`}>{k.num}</div>
@@ -347,7 +334,15 @@ export default function Dashboard() {
               <span>this month</span>
               {k.count > 0 && <span className="kpi-count">{k.count} item{k.count !== 1 ? 's' : ''}</span>}
             </div>
-            <div className="kpi-bar"><i style={{ width: `${Math.min(100, Math.max(0, k.barW))}%`, background: k.barC }} /></div>
+            {k.key === 'total' ? (
+              <div className="kpi-bar kpi-bar-split" title={`Paid ${Math.round(paidPct)}% · Pending ${Math.round(pendingPct)}% · Overdue ${Math.round(overduePct)}%`}>
+                <i className="is-paid" style={{ width: `${paidPct}%` }} />
+                <i className="is-pending" style={{ width: `${pendingPct}%` }} />
+                <i className="is-overdue" style={{ width: `${overduePct}%` }} />
+              </div>
+            ) : (
+              <div className="kpi-bar"><i style={{ width: `${Math.min(100, Math.max(0, k.barW))}%`, background: k.barC }} /></div>
+            )}
           </div>
         ))}
       </div>
@@ -379,11 +374,11 @@ export default function Dashboard() {
               return (
                 <div
                   key={i}
-                  className={`cal-day ${cell.otherMonth ? 'other-month' : ''} ${isToday(cell.day) && !cell.otherMonth ? 'today' : ''} ${st ? `filled cal-${st}` : ''}`}
+                  className={`cal-day ${cell.otherMonth ? 'other-month' : ''} ${isToday(cell.day) && !cell.otherMonth ? 'today' : ''} ${st ? `filled cal-${st}` : ''} ${calDay === cell.day && !cell.otherMonth ? 'selected' : ''}`}
                   onClick={() => { if (!cell.otherMonth) setCalDay(calDay === cell.day ? null : cell.day) }}
                   title={st ? { ovd: 'Overdue', tdy: 'Due today', soon: 'Due soon / upcoming', paid: 'Paid' }[st] : undefined}
                 >
-                  {st ? <i className="cal-fill" /> : null}
+                  {st ? <i className={`cal-mark cal-${st}`} /> : null}
                   <span>{cell.day}</span>
                 </div>
               )
@@ -415,7 +410,7 @@ export default function Dashboard() {
 
       {/* Category drill-down */}
       <div className="dash-filters">
-        <span className="dash-filters-label"><Icon name="filter" size={14} /> Filter</span>
+        <span className="dash-filters-label"><Icon name="filter" size={13} /> Filter</span>
         {CAT_FILTERS.map(f => (
           <button key={f.key} className={`pill-f ${catFilter === f.key ? 'active' : ''}`} onClick={() => setCatFilter(f.key)}>{f.label}</button>
         ))}
@@ -432,6 +427,18 @@ export default function Dashboard() {
               {section.tiles.map(c => {
                 const colors = CATEGORY_TILE_COLORS[c.key] || { bg: '#f8fafc', border: '#e2e8f0', iconBg: '#e2e8f0', color: '#475569' }
                 const dim = !catMatchesFilter(c.statuses, catFilter)
+                const overdueN = c.statuses?.overdue?.n || 0
+                const todayN = c.statuses?.dueToday?.n || 0
+                const upcomingN = c.statuses?.upcoming?.n || 0
+                const paidN = c.statuses?.paidToday?.n || 0
+                const totalN = overdueN + todayN + upcomingN + paidN
+                const urgent = overdueN > 0
+                  ? { cls: 'is-overdue', text: `${overdueN} overdue`, amt: c.statuses.overdue.amt }
+                  : todayN > 0
+                    ? { cls: 'is-due', text: `${todayN} due today`, amt: c.statuses.dueToday.amt }
+                    : null
+                const upcomingAmt = c.statuses?.upcoming?.amt || 0
+                const pct = (n) => totalN > 0 ? `${(n / totalN) * 100}%` : '0%'
                 return (
                   <div
                     key={c.key}
@@ -439,18 +446,27 @@ export default function Dashboard() {
                     title={`${c.label} (${c.count})`}
                     onClick={() => setCatModalKey(c.key)}
                   >
-                    <div className="dash-cat-tile-status">
-                      {TILE_STATUSES.filter(s => c.statuses?.[s.key]?.n > 0).slice(0, 4).map(s => (
-                        <span key={s.key} className="tile-st" style={{ color: s.color, background: s.soft }} title={`${s.label}: ${c.statuses[s.key].n} · ${formatCurrency(c.statuses[s.key].amt)}`}>
-                          {s.label} {c.statuses[s.key].n}{c.statuses[s.key].amt > 0 ? ` · ${compactAmount(c.statuses[s.key].amt)}` : ''}
-                        </span>
-                      ))}
-                    </div>
-                    <div className="cat-ico" style={{ background: colors.iconBg, color: colors.color }}>
-                      <Icon name={c.icon} size={18} />
+                    <div className="cat-tile-top">
+                      <div className="cat-ico" style={{ background: colors.iconBg, color: colors.color }}>
+                        <Icon name={c.icon} size={16} />
+                      </div>
+                      <div className="cat-count" style={{ color: colors.color }}>{c.count}</div>
                     </div>
                     <div className="cat-label">{c.label}</div>
-                    <div className="cat-count" style={{ color: colors.color }}>{c.count}</div>
+                    <div className="cat-split" aria-hidden="true">
+                      {overdueN > 0 && <i className="is-overdue" style={{ width: pct(overdueN) }} />}
+                      {todayN > 0 && <i className="is-due" style={{ width: pct(todayN) }} />}
+                      {upcomingN > 0 && <i className="is-upcoming" style={{ width: pct(upcomingN) }} />}
+                      {paidN > 0 && <i className="is-paid" style={{ width: pct(paidN) }} />}
+                      {totalN === 0 && <i className="is-empty" style={{ width: '100%' }} />}
+                    </div>
+                    <div className={`cat-meta ${urgent?.cls || ''}`}>
+                      {urgent
+                        ? <><strong>{urgent.text}</strong>{urgent.amt > 0 ? ` · ${compactAmount(urgent.amt)}` : ''}</>
+                        : upcomingAmt > 0
+                          ? <>Next {compactAmount(upcomingAmt)}</>
+                          : <>No open dues</>}
+                    </div>
                   </div>
                 )
               })}

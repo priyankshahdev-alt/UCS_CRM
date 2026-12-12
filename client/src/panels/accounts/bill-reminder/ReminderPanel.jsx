@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
-import { Route, Routes, Navigate, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState, useMemo } from 'react'
+import { Route, Routes, Navigate, NavLink, useLocation } from 'react-router-dom'
 import { RemProvider, useRem, useUcs } from './store'
 import { REM_HOME } from './config'
 import { Icon } from './components'
@@ -9,15 +9,12 @@ import {
 } from './api'
 import { exportToCSV, exportToExcel, todayStr, daysLeft } from './helpers'
 import { isPaid } from './PaymentReminderBanner'
-import {
-  requestNotificationPermission, playAlarmSound, sendBrowserNotification,
-  isDismissed, dismissAlarmKey, isSnoozed, getAlarmType, computeEffectiveDueDate
-} from './notifications'
+import { computeEffectiveDueDate } from './notifications'
 import AllReminders from './AllReminders'
 import RemSettings from './Settings'
 import DashboardPage from './Dashboard'
 import WhatsAppAlerts from './WhatsAppAlerts'
-import { ReminderFormModal, HistoryModal, DeleteConfirmModal, AlarmToast } from './modals'
+import { ReminderFormModal, HistoryModal, DeleteConfirmModal } from './modals'
 
 const DASH_PATH = `${REM_HOME}/dashboard`
 const SETTINGS_PATH = `${REM_HOME}/settings`
@@ -81,51 +78,32 @@ function SlideToConfirm({ onConfirm, label = 'Slide to confirm', height = 46 }) 
   )
 }
 
-function alarmCheck(reminders, settings, onFire) {
-  for (const r of reminders) {
-    if (r.completed_at || r.is_deleted) continue
-
-    const effectiveDate = computeEffectiveDueDate(r)
-    if (!effectiveDate) continue
-
-    const alarmType = getAlarmType(r, 10)
-    if (!alarmType) continue
-
-    const key = `${r.id}-${alarmType}`
-    if (isDismissed(key)) continue
-    if (isSnoozed(key)) continue
-
-    onFire(r, alarmType, effectiveDate)
-  }
-}
-
 function Tabs({ counts = {} }) {
   const overdue = counts.overdue || 0
   const pending = counts.pending || 0
   return (
     <nav className="rem-tabs" role="tablist">
       <NavLink to={DASH_PATH} className={({ isActive }) => `rem-tab ${isActive ? 'active' : ''}`}>
-        <Icon name="dashboard" size={15} /> Dashboard
+        <Icon name="dashboard" size={15} /> <span className="tab-long">Dashboard</span><span className="tab-short">Overview</span>
         {overdue > 0 && <span className="tab-badge red">{overdue}</span>}
       </NavLink>
       <NavLink end to={REM_HOME} className={({ isActive }) => `rem-tab ${isActive ? 'active' : ''}`}>
-        <Icon name="list" size={15} /> All Reminders
+        <Icon name="list" size={15} /> <span className="tab-long">All Reminders</span><span className="tab-short">Reminders</span>
         {pending > 0 && <span className="tab-badge blue">{pending}</span>}
       </NavLink>
       <NavLink to={SETTINGS_PATH} className={({ isActive }) => `rem-tab ${isActive ? 'active' : ''}`}>
-        <Icon name="settings" size={15} /> Reminder Settings
+        <Icon name="settings" size={15} /> <span className="tab-long">Reminder Settings</span><span className="tab-short">Settings</span>
       </NavLink>
       <NavLink to={WHATSAPP_PATH} className={({ isActive }) => `rem-tab ${isActive ? 'active' : ''}`}>
-        <Icon name="bell" size={15} /> WhatsApp
+        <Icon name="bell" size={15} /> <span className="tab-long">WhatsApp</span><span className="tab-short">WhatsApp</span>
       </NavLink>
     </nav>
   )
 }
 
 function PanelInner() {
-  const { reminders, loading, refresh, notifications, refreshNotifications, settings, activeFilter, setActiveFilter } = useRem()
+  const { reminders, refresh, refreshNotifications } = useRem()
   const location = useLocation()
-  const navigate = useNavigate()
 
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState(null)
@@ -146,8 +124,6 @@ function PanelInner() {
   const [completeTxn, setCompleteTxn] = useState('')
   const [txnStep, setTxnStep] = useState(false)
   const { user: accountsUser } = useUcs()
-  const [alarmToasts, setAlarmToasts] = useState([])
-  const firedRef = useRef(new Set())
   const [nowLabel, setNowLabel] = useState(() => new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }))
 
   const tabCounts = useMemo(() => {
@@ -173,40 +149,6 @@ function PanelInner() {
   }, [])
 
   useEffect(() => { refresh(); refreshNotifications(); /* eslint-disable */ }, [])
-
-  useEffect(() => {
-    if (!reminders.length) return
-    requestNotificationPermission()
-    const check = () => {
-      alarmCheck(reminders, settings, (r, type, effectiveDate) => {
-        const key = `${r.id}-${type}`
-        if (firedRef.current.has(key)) return
-        firedRef.current.add(key)
-
-        playAlarmSound(type)
-
-        const typeLabel = type === 'OVERDUE' ? 'OVERDUE' : type === 'DUE_TODAY' ? 'DUE TODAY' : 'DUE SOON'
-        sendBrowserNotification(
-          `${typeLabel}: ${r.title}`,
-          `${typeLabel} — ${r.due_date_display || r.title}${effectiveDate ? ` (due: ${effectiveDate})` : ''}`,
-          key
-        )
-
-        setAlarmToasts(prev => {
-          if (prev.some(t => t.reminderId === r.id && t.alarmType === type)) return prev
-          return [...prev, { reminderId: r.id, reminder: r, alarmType: type }]
-        })
-      })
-    }
-    check()
-    const interval = setInterval(check, 30000)
-    return () => clearInterval(interval)
-  }, [reminders, settings])
-
-  const dismissAlarm = useCallback((key) => {
-    dismissAlarmKey(key)
-    setAlarmToasts(prev => prev.filter(t => `${t.reminderId}-${t.alarmType}` !== key))
-  }, [])
 
   const onDashboard = location.pathname.startsWith(DASH_PATH)
 
@@ -250,9 +192,6 @@ function PanelInner() {
       })
       await refresh()
       toast(payer ? `${res.message || 'Reminder completed'} — paid by ${payer}` : (res.message || 'Reminder completed'), 'success')
-      dismissAlarm(`${completeId}-OVERDUE`)
-      dismissAlarm(`${completeId}-DUE_TODAY`)
-      dismissAlarm(`${completeId}-DUE_SOON`)
     } catch (e) { toast(e.message || 'Failed', 'error') }
     setShowComplete(false)
     setCompleteId(null)
@@ -267,9 +206,6 @@ function PanelInner() {
       await snoozeReminder(id, minutes)
       await refresh()
       toast(`Snoozed for ${minutes} minutes`, 'success')
-      dismissAlarm(`${id}-OVERDUE`)
-      dismissAlarm(`${id}-DUE_TODAY`)
-      dismissAlarm(`${id}-DUE_SOON`)
     } catch (e) { toast(e.message || 'Failed', 'error') }
   }
 
@@ -278,7 +214,7 @@ function PanelInner() {
       <ToastContainer />
       <div className="rem-toolbar">
         <div className="rem-brandbar">
-          <span className="rem-brandbar-mark"><Icon name="money" size={16} /></span>
+          <span className="rem-brandbar-mark"><Icon name="rupee" size={18} /></span>
           <span className="rem-brandbar-txt">
             <span className="rem-brandbar-title">Bill Reminder</span>
             <span className="rem-brandbar-sub">Payment Command Center</span>
@@ -289,8 +225,12 @@ function PanelInner() {
         <div className="rem-actions">
           {onDashboard ? null : (
             <>
-              <button className="rem-btn" onClick={() => { exportToCSV(reminders.filter(r => !r.is_deleted)); toast('CSV exported', 'success') }}>Export CSV</button>
-              <button className="rem-btn" onClick={() => { exportToExcel(reminders.filter(r => !r.is_deleted)); toast('Excel exported', 'success') }}>Export</button>
+              <button className="rem-btn" aria-label="Export reminders as CSV" onClick={() => { exportToCSV(reminders.filter(r => !r.is_deleted)); toast('CSV exported', 'success') }}>
+                <Icon name="export" size={14} /><span className="rem-btn-txt">Export CSV</span><span className="rem-btn-short">CSV</span>
+              </button>
+              <button className="rem-btn" aria-label="Export reminders as Excel" onClick={() => { exportToExcel(reminders.filter(r => !r.is_deleted)); toast('Excel exported', 'success') }}>
+                <Icon name="export" size={14} /><span className="rem-btn-txt">Export Excel</span><span className="rem-btn-short">XLSX</span>
+              </button>
             </>
           )}
         </div>
@@ -372,18 +312,6 @@ function PanelInner() {
           </div>
         </div>
       )}
-
-      {alarmToasts.map(t => (
-        <AlarmToast
-          key={`${t.reminderId}-${t.alarmType}`}
-          reminder={t.reminder}
-          alarmType={t.alarmType}
-          onDismiss={() => dismissAlarm(`${t.reminderId}-${t.alarmType}`)}
-          onComplete={() => handleComplete(t.reminderId)}
-          onSnooze={(min) => handleSnooze(t.reminderId, min)}
-          onView={() => { setActiveFilter(''); navigate(REM_HOME); dismissAlarm(`${t.reminderId}-${t.alarmType}`) }}
-        />
-      ))}
     </div>
   )
 }

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Loader2, CheckCircle2, XCircle } from 'lucide-react'
 import { getApplicationByRef } from './api.js'
-import CheckoutPage from './CheckoutPage.jsx'
+import RenewPayPage from './RenewPayPage.jsx'
 import { formatINR, formatDate } from './formUtils.js'
 
 const PAID_STATUS = {
@@ -60,14 +60,7 @@ export default function ResumePayPage() {
   }
 
   if (app.status === 'SUBMITTED') {
-    return (
-      <CheckoutPage
-        application={app}
-        onDone={(updated) => {
-          setApp(updated)
-        }}
-      />
-    )
+    return <RenewPayPage mode="application" application={app} />
   }
 
   const paidLabel = PAID_STATUS[app.status]
@@ -100,6 +93,25 @@ export default function ResumePayPage() {
           <h2>Application rejected</h2>
           <p>Your application was not approved. Please contact the library for details.</p>
           <Link className="btn-secondary" to="/">Back to application form</Link>
+        </div>
+      </div>
+    )
+  }
+
+  if (app.status === 'APPROVED') {
+    return (
+      <div className="page">
+        <div className="card thank-you">
+          <div className="thank-icon"><CheckCircle2 size={34} /></div>
+          <h2>Membership active</h2>
+          <p>Your Sevak Library membership is active. Renew online before it expires.</p>
+          <div className="track-card">
+            <div className="track-row"><span>Membership ID</span><strong>{app.membership_id || app.ref}</strong></div>
+            <div className="track-row"><span>Plan</span><strong>{app.membership_type} • {formatINR(app.membership_fee)}</strong></div>
+            <div className="track-row"><span>Valid till</span><strong>{formatDate(app.end_date)}</strong></div>
+          </div>
+          <Link className="btn-primary" to={`/renew/${app.ref}`}>Renew online</Link>
+          <Link className="btn-secondary" to="/">Back to Sevak Library</Link>
         </div>
       </div>
     )

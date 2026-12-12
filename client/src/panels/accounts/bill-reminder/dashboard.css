@@ -8,13 +8,13 @@
 
 /* ---- Page header ---- */
 .panel-accounts .rem-app .dash-header{
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 .panel-accounts .rem-app .dash-header h2{
   margin: 0;
-  font-size: 19px;
-  font-weight: 800;
-  letter-spacing: .015em;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -.025em;
   color: var(--rem-ink);
 }
 .panel-accounts .rem-app .dash-header p{
@@ -92,27 +92,18 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 15px 16px 12px;
+  padding: 16px 17px 14px;
   background: var(--rem-white);
   border: 1px solid var(--rem-line);
   border-radius: 16px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 28px -24px rgba(15, 23, 42, .25);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .04);
   transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
   overflow: hidden;
 }
 .panel-accounts .rem-app .kpi-card:hover{
-  transform: translateY(-2px);
-  border-color: #c9d6ea;
-  box-shadow: 0 6px 18px -10px rgba(15, 23, 42, .28);
-}
-.panel-accounts .rem-app .kpi-card::after{
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3px;
-  background: linear-gradient(90deg, rgba(37, 99, 235, 0), rgba(37, 99, 235, .18));
+  transform: translateY(-1px);
+  border-color: var(--rem-line-strong);
+  box-shadow: 0 10px 24px -20px rgba(16, 24, 40, .4);
 }
 .panel-accounts .rem-app .kpi-top{
   display: flex;
@@ -164,39 +155,44 @@
   color: var(--rem-ink-soft);
 }
 .panel-accounts .rem-app .kpi-num{
-  font-size: 21px;
-  font-weight: 800;
-  letter-spacing: -.02em;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -.025em;
   color: var(--rem-ink);
-  line-height: 1.1;
+  line-height: 1.12;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 .panel-accounts .rem-app .kpi-num.kpi-num-danger{
   color: var(--rem-red);
 }
+.panel-accounts .rem-app .kpi-paid .kpi-num{ color: var(--rem-green); }
+.panel-accounts .rem-app .kpi-pending .kpi-num{ color: var(--rem-amber); }
 .panel-accounts .rem-app .kpi-sub{
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 10px;
-  color: var(--rem-ink-soft);
+  font-size: 10.5px;
+  color: var(--rem-ink-faint);
   margin-top: 1px;
 }
 .panel-accounts .rem-app .kpi-count{
-  font-weight: 700;
+  font-weight: 600;
   color: var(--rem-ink-soft);
   background: var(--rem-gray-soft);
   padding: 1px 7px;
   border-radius: 99px;
 }
 .panel-accounts .rem-app .kpi-bar{
+  display: flex;
+  gap: 2px;
   height: 4px;
   border-radius: 99px;
   background: var(--rem-line);
   overflow: hidden;
-  margin-top: 8px;
+  margin-top: 9px;
 }
 .panel-accounts .rem-app .kpi-bar i{
   display: block;
@@ -204,6 +200,11 @@
   border-radius: 99px;
   transition: width .5s ease;
 }
+.panel-accounts .rem-app .kpi-bar i:first-child{ border-radius: 99px 0 0 99px; }
+.panel-accounts .rem-app .kpi-bar i:last-child{ border-radius: 0 99px 99px 0; }
+.panel-accounts .rem-app .kpi-bar-split .is-paid{ background: var(--rem-green); }
+.panel-accounts .rem-app .kpi-bar-split .is-pending{ background: var(--rem-amber); }
+.panel-accounts .rem-app .kpi-bar-split .is-overdue{ background: var(--rem-red); }
 
 /* ================================================================== */
 /*  Upcoming Expenses forecast (BillChart)                            */
@@ -250,23 +251,24 @@
   flex-shrink: 0;
 }
 .panel-accounts .rem-app .bc-total{
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: -.01em;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -.015em;
   color: #fff;
-  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  background: var(--rem-ink);
   border: none;
-  padding: 4px 14px;
-  border-radius: 99px;
+  padding: 4px 13px;
+  border-radius: 8px;
   white-space: nowrap;
-  box-shadow: 0 3px 10px -3px rgba(37, 99, 235, .5);
+  box-shadow: none;
+  font-variant-numeric: tabular-nums;
 }
 .panel-accounts .rem-app .bc-total-count{
   font-size: 10.5px;
-  font-weight: 700;
-  color: var(--rem-blue);
-  background: var(--rem-blue-soft);
-  padding: 4px 11px;
+  font-weight: 600;
+  color: var(--rem-ink-soft);
+  background: var(--rem-gray-soft);
+  padding: 4px 10px;
   border-radius: 99px;
   white-space: nowrap;
 }
@@ -281,11 +283,11 @@
 }
 .panel-accounts .rem-app .bc-tabs{
   display: flex;
-  gap: 4px;
+  gap: 2px;
   padding: 3px;
-  background: #f1f5f9;
+  background: var(--rem-gray-soft);
   border: 1px solid var(--rem-line);
-  border-radius: 12px;
+  border-radius: 10px;
 }
 .panel-accounts .rem-app .bc-tab{
   border: none;
@@ -293,21 +295,21 @@
   color: var(--rem-ink-soft);
   font-size: 10.5px;
   font-weight: 600;
-  padding: 5px 12px;
-  border-radius: 9px;
+  padding: 5px 11px;
+  border-radius: 7px;
   cursor: pointer;
-  transition: all .16s ease;
+  transition: background .16s ease, color .16s ease, box-shadow .16s ease;
   font-family: inherit;
   white-space: nowrap;
 }
 .panel-accounts .rem-app .bc-tab:hover{
-  color: var(--rem-blue);
+  color: var(--rem-ink);
 }
 .panel-accounts .rem-app .bc-tab.active{
   background: #fff;
-  color: var(--rem-blue-dark);
-  font-weight: 700;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, .16);
+  color: var(--rem-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .1);
 }
 .panel-accounts .rem-app .bc-stats{
   display: flex;
@@ -410,75 +412,78 @@
 .panel-accounts .rem-app .cal-head{
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   gap: 10px;
-  margin-bottom: 12px;
-  padding: 7px 10px;
-  border-radius: 12px;
-  background: #f1f5f9;
+  margin-bottom: 10px;
+  padding: 0 0 9px;
+  border-radius: 0;
+  background: transparent;
+  border-bottom: 1px solid var(--rem-line);
 }
 .panel-accounts .rem-app .cal-title{
   flex: 1;
   text-align: center;
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--rem-ink);
   user-select: none;
   white-space: nowrap;
+  letter-spacing: -.005em;
 }
 .panel-accounts .rem-app .cal-nav{
-  width: 27px;
-  height: 27px;
-  border-radius: 50%;
-  border: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 1px solid var(--rem-line);
   background: var(--rem-white);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 9px;
-  color: #475569;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, .1);
-  transition: all .14s ease;
+  font-size: 8px;
+  color: var(--rem-ink-soft);
+  box-shadow: none;
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
   flex-shrink: 0;
   line-height: 1;
 }
 .panel-accounts .rem-app .cal-nav:hover{
-  background: var(--rem-blue);
-  color: #fff;
-  box-shadow: 0 2px 8px rgba(37, 99, 235, .3);
-  transform: scale(1.06);
+  background: var(--rem-gray-soft);
+  border-color: var(--rem-line-strong);
+  color: var(--rem-ink);
+  box-shadow: none;
+  transform: none;
 }
 .panel-accounts .rem-app .cal-grid{
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 3px;
+  gap: 2px;
 }
 .panel-accounts .rem-app .cal-dow{
   text-align: center;
-  font-size: 9px;
-  font-weight: 700;
-  color: #94a3b8;
+  font-size: 8.5px;
+  font-weight: 600;
+  color: var(--rem-ink-faint);
   padding: 4px 0 7px;
   text-transform: uppercase;
-  letter-spacing: .06em;
+  letter-spacing: .08em;
 }
 .panel-accounts .rem-app .cal-day{
   position: relative;
   text-align: center;
-  padding: 5px 0 4px;
+  padding: 6px 0 10px;
   font-size: 11px;
   font-weight: 500;
-  border-radius: 9px;
+  border-radius: 8px;
   cursor: pointer;
-  min-height: 32px;
+  min-height: 36px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  transition: all .14s ease;
-  color: #1e293b;
+  transition: background .14s ease, box-shadow .14s ease, color .14s ease;
+  color: var(--rem-ink);
   user-select: none;
 }
 .panel-accounts .rem-app .cal-day > span{
@@ -487,61 +492,58 @@
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
-.panel-accounts .rem-app .cal-day .cal-fill{
+.panel-accounts .rem-app .cal-mark{
   position: absolute;
-  inset: 0;
-  border-radius: 9px;
-  z-index: 1;
+  left: 50%;
+  bottom: 4px;
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  z-index: 2;
 }
 .panel-accounts .rem-app .cal-day:hover{
-  background: #f1f5f9;
-  color: var(--rem-blue);
-  transform: translateY(-1px);
+  background: var(--rem-gray-soft);
+  color: var(--rem-ink);
+  transform: none;
+}
+.panel-accounts .rem-app .cal-day.selected{
+  background: var(--rem-blue-soft);
+  box-shadow: inset 0 0 0 1px rgba(29, 78, 216, .22);
+  color: var(--rem-blue-dark);
 }
 .panel-accounts .rem-app .cal-day.other-month{
-  color: #cbd5e1;
+  color: #c3c9d2;
   font-weight: 400;
 }
 .panel-accounts .rem-app .cal-day.other-month:hover{
-  color: #94a3b8;
+  color: var(--rem-ink-faint);
   background: transparent;
-  transform: none;
 }
-.panel-accounts .rem-app .cal-day.other-month .cal-fill{
+.panel-accounts .rem-app .cal-day.other-month .cal-mark{
   display: none;
 }
 .panel-accounts .rem-app .cal-day.other-month.today > span{
-  color: #cbd5e1;
+  color: #c3c9d2;
 }
 .panel-accounts .rem-app .cal-day.today > span{
-  box-shadow: 0 0 0 2px var(--rem-white), 0 0 0 4px var(--rem-blue);
-  border-radius: 50%;
-  padding: 4px;
-  margin: -4px;
-  background: var(--rem-white);
-  color: var(--rem-blue-dark);
-  font-weight: 700;
-  box-sizing: content-box;
-}
-.panel-accounts .rem-app .cal-day.today:hover{
-  background: transparent;
+  box-shadow: none;
+  border-radius: 99px;
+  padding: 3px 5px;
+  margin: -3px -5px;
+  background: var(--rem-ink);
+  color: #fff;
+  font-weight: 600;
+  box-sizing: border-box;
 }
 .panel-accounts .rem-app .cal-day.filled > span{
-  font-weight: 700;
+  font-weight: 600;
 }
-/* Filled status cells */
-.panel-accounts .rem-app .cal-day.filled.cal-ovd .cal-fill{ background: linear-gradient(180deg, #ef4444, #dc2626); }
-.panel-accounts .rem-app .cal-day.filled.cal-ovd > span{ color: #fff; }
-.panel-accounts .rem-app .cal-day.filled.cal-tdy .cal-fill{ background: linear-gradient(180deg, #f59e0b, #ea580c); }
-.panel-accounts .rem-app .cal-day.filled.cal-tdy > span{ color: #fff; }
-.panel-accounts .rem-app .cal-day.filled.cal-soon .cal-fill{ background: linear-gradient(180deg, #3b82f6, #2563eb); }
-.panel-accounts .rem-app .cal-day.filled.cal-soon > span{ color: #fff; }
-.panel-accounts .rem-app .cal-day.filled.cal-paid .cal-fill{ background: linear-gradient(180deg, #22c55e, #16a34a); }
-.panel-accounts .rem-app .cal-day.filled.cal-paid > span{ color: #fff; }
-.panel-accounts .rem-app .cal-day.filled.cal-ovd:hover{ background: transparent; }
-.panel-accounts .rem-app .cal-day.filled.cal-tdy:hover{ background: transparent; }
-.panel-accounts .rem-app .cal-day.filled.cal-soon:hover{ background: transparent; }
-.panel-accounts .rem-app .cal-day.filled.cal-paid:hover{ background: transparent; }
+/* Status marks */
+.panel-accounts .rem-app .cal-mark.cal-ovd{ background: var(--rem-red); }
+.panel-accounts .rem-app .cal-mark.cal-tdy{ background: var(--rem-amber); }
+.panel-accounts .rem-app .cal-mark.cal-soon{ background: var(--rem-blue); }
+.panel-accounts .rem-app .cal-mark.cal-paid{ background: var(--rem-green); }
 
 /* Legend */
 .panel-accounts .rem-app .cal-legend{
@@ -549,28 +551,28 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 6px 14px;
-  padding: 9px 4px 4px;
-  font-size: 9px;
-  font-weight: 600;
-  color: var(--rem-ink-soft);
+  gap: 6px 16px;
+  padding: 10px 4px 2px;
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--rem-ink-faint);
 }
 .panel-accounts .rem-app .cal-legend span{
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 .panel-accounts .rem-app .cal-swatch{
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
   display: inline-block;
   flex-shrink: 0;
 }
-.panel-accounts .rem-app .cal-swatch.ovd{ background: #ef4444; }
-.panel-accounts .rem-app .cal-swatch.tdy{ background: #f59e0b; }
-.panel-accounts .rem-app .cal-swatch.soon{ background: #3b82f6; }
-.panel-accounts .rem-app .cal-swatch.paid{ background: #10b981; }
+.panel-accounts .rem-app .cal-swatch.ovd{ background: var(--rem-red); }
+.panel-accounts .rem-app .cal-swatch.tdy{ background: var(--rem-amber); }
+.panel-accounts .rem-app .cal-swatch.soon{ background: var(--rem-blue); }
+.panel-accounts .rem-app .cal-swatch.paid{ background: var(--rem-green); }
 
 /* Calendar day detail */
 .panel-accounts .rem-app .cal-detail{
@@ -665,107 +667,131 @@
 /*  Category section cards + tiles                                    */
 /* ================================================================== */
 .panel-accounts .rem-app .cat-sections{
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-areas:
-    "cat-finance cat-utility"
-    "cat-recharge cat-postpaid"
-    "cat-property cat-rent";
-  gap: 16px;
-  align-items: start;
+  columns: 2;
+  column-gap: 16px;
   margin-bottom: 20px;
 }
-.panel-accounts .rem-app .cat-sec.cat-recharge{ grid-area: cat-recharge; }
-.panel-accounts .rem-app .cat-sec.cat-postpaid{ grid-area: cat-postpaid; }
-.panel-accounts .rem-app .cat-sec.cat-utility{ grid-area: cat-utility; }
-.panel-accounts .rem-app .cat-sec.cat-finance{ grid-area: cat-finance; }
-.panel-accounts .rem-app .cat-sec.cat-property{ grid-area: cat-property; }
-.panel-accounts .rem-app .cat-sec.cat-rent{ grid-area: cat-rent; }
 .panel-accounts .rem-app .cat-sec{
   display: flex;
   flex-direction: column;
+  break-inside: avoid;
+  width: 100%;
+  margin: 0 0 16px;
 }
 .panel-accounts .rem-app .cat-grid{
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
-  gap: 10px;
-  padding: 14px 16px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+  padding: 12px;
 }
 .panel-accounts .rem-app .cat-tile{
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: flex-start;
-  gap: 5px;
-  min-height: 116px;
+  gap: 6px;
   min-width: 0;
-  padding: 9px 7px 10px;
+  min-height: 0;
+  padding: 10px 11px 11px;
   border: 1px solid var(--rem-line);
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--rem-white);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+  box-shadow: none;
   cursor: pointer;
-  transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease, opacity .2s ease, filter .2s ease;
+  transition: border-color .16s ease, box-shadow .16s ease, background .16s ease, opacity .2s ease, filter .2s ease;
 }
 .panel-accounts .rem-app .cat-tile:hover{
-  transform: translateY(-2px);
-  border-color: var(--rem-blue);
-  box-shadow: 0 8px 20px -12px rgba(37, 99, 235, .35);
+  transform: none;
+  border-color: var(--rem-line-strong);
+  background: #fbfcfd;
+  box-shadow: 0 8px 20px -18px rgba(16, 24, 40, .45);
 }
 .panel-accounts .rem-app .cat-tile.dim{
-  opacity: .4;
-  filter: grayscale(.7);
+  opacity: .38;
+  filter: grayscale(.75);
   pointer-events: auto;
 }
 .panel-accounts .rem-app .cat-tile.dim:hover{
   opacity: .7;
   filter: grayscale(.3);
 }
-.panel-accounts .rem-app .dash-cat-tile-status{
+.panel-accounts .rem-app .cat-tile-top{
   display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-  justify-content: center;
-  min-height: 15px;
-}
-.panel-accounts .rem-app .tile-st{
-  font-size: 8px;
-  font-weight: 700;
-  padding: 1.5px 6px;
-  border-radius: 99px;
-  white-space: nowrap;
-  line-height: 1.2;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .panel-accounts .rem-app .cat-ico{
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .04);
+  box-shadow: none;
 }
 .panel-accounts .rem-app .cat-label{
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--rem-ink);
-  text-align: center;
-  line-height: 1.25;
+  text-align: left;
+  line-height: 1.3;
   width: 100%;
+  min-height: 29px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   word-break: break-word;
+  letter-spacing: -.005em;
 }
 .panel-accounts .rem-app .cat-count{
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 7px;
+  background: var(--rem-gray-soft);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
+.panel-accounts .rem-app .cat-split{
+  display: flex;
+  gap: 2px;
+  height: 3px;
+  border-radius: 99px;
+  background: var(--rem-line);
+  overflow: hidden;
+  margin-top: 1px;
+}
+.panel-accounts .rem-app .cat-split i{
+  display: block;
+  height: 100%;
+}
+.panel-accounts .rem-app .cat-split .is-overdue{ background: var(--rem-red); }
+.panel-accounts .rem-app .cat-split .is-due{ background: var(--rem-amber); }
+.panel-accounts .rem-app .cat-split .is-upcoming{ background: var(--rem-blue); }
+.panel-accounts .rem-app .cat-split .is-paid{ background: var(--rem-green); }
+.panel-accounts .rem-app .cat-split .is-empty{ background: var(--rem-line-strong); }
+.panel-accounts .rem-app .cat-meta{
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--rem-ink-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.panel-accounts .rem-app .cat-meta strong{
+  font-weight: 600;
+}
+.panel-accounts .rem-app .cat-meta.is-overdue{ color: var(--rem-red); }
+.panel-accounts .rem-app .cat-meta.is-due{ color: var(--rem-amber); }
 
 /* ================================================================== */
 /*  Empty state                                                       */
@@ -812,23 +838,24 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 15px 18px;
+  padding: 16px 18px;
   border-bottom: 1px solid var(--rem-line);
-  background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+  background: var(--rem-white);
 }
 .panel-accounts .rem-app .cat-modal-head h3{
   margin: 0;
   font-size: 15px;
   font-weight: 700;
+  letter-spacing: -.015em;
   color: var(--rem-ink);
   flex: 1;
   min-width: 0;
 }
 .panel-accounts .rem-app .cat-modal-count{
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--rem-blue);
-  background: var(--rem-blue-soft);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--rem-ink-soft);
+  background: var(--rem-gray-soft);
   padding: 3px 10px;
   border-radius: 99px;
   flex-shrink: 0;
@@ -836,20 +863,20 @@
 .panel-accounts .rem-app .cat-modal-close{
   width: 28px;
   height: 28px;
-  border-radius: 50%;
+  border-radius: 8px;
   border: none;
-  background: var(--rem-line);
-  color: var(--rem-ink-soft);
-  font-size: 16px;
+  background: transparent;
+  color: var(--rem-ink-faint);
+  font-size: 18px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: all .15s ease;
+  transition: background .15s ease, color .15s ease;
   flex-shrink: 0;
 }
 .panel-accounts .rem-app .cat-modal-close:hover{
-  background: #fee2e2;
+  background: var(--rem-red-soft);
   color: var(--rem-red);
 }
 .panel-accounts .rem-app .cat-modal-body{
@@ -906,19 +933,30 @@
 @media (max-width: 920px) {
   .panel-accounts .rem-app .dash-header h2{ font-size: 17px; }
   .panel-accounts .rem-app .kpi-num{ font-size: 19px; }
+  .panel-accounts .rem-app .cat-sections{
+    columns: 1;
+    column-gap: 0;
+    margin-bottom: 14px;
+  }
+  .panel-accounts .rem-app .cat-sec{ margin-bottom: 12px; }
+  .panel-accounts .rem-app .cat-grid{
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
 }
 @media (max-width: 640px) {
   .panel-accounts .rem-app .dash-header{ margin-bottom: 14px; }
   .panel-accounts .rem-app .dash-header p{ font-size: 11px; }
   .panel-accounts .rem-app .dash-kpis{
-    grid-template-columns: 1fr;
-    gap: 10px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
     margin-bottom: 14px;
   }
-  .panel-accounts .rem-app .kpi-card{ padding: 13px 14px 10px; }
+  .panel-accounts .rem-app .kpi-card{ padding: 12px 13px 11px; gap: 3px; }
+  .panel-accounts .rem-app .kpi-num{ font-size: 17px; letter-spacing: -.03em; }
+  .panel-accounts .rem-app .kpi-label{ font-size: 8.5px; }
+  .panel-accounts .rem-app .kpi-sub{ font-size: 9.5px; gap: 4px; }
+  .panel-accounts .rem-app .kpi-ico{ width: 28px; height: 28px; border-radius: 8px; }
   .panel-accounts .rem-app .kpi-top{ margin-bottom: 2px; }
-  .panel-accounts .rem-app .kpi-ring{ width: 40px; height: 40px; }
-  .panel-accounts .rem-app .kpi-ring-inner{ width: 31px; height: 31px; }
   .panel-accounts .rem-app .card-head{ padding: 11px 13px; }
   .panel-accounts .rem-app .card-head h3{ font-size: 12.5px; }
   .panel-accounts .rem-app .dash-block{ margin-bottom: 14px; }
@@ -931,35 +969,22 @@
   .panel-accounts .rem-app .bc-body{ padding: 4px 14px 14px; }
   .panel-accounts .rem-app .dash-cal{ padding: 10px 10px 8px; }
   .panel-accounts .rem-app .cal-grid{ gap: 2px; }
-  .panel-accounts .rem-app .cal-day{ font-size: 10px; min-height: 28px; padding: 4px 0; border-radius: 8px; }
+  .panel-accounts .rem-app .cal-day{ font-size: 10px; min-height: 30px; padding: 5px 0 9px; border-radius: 7px; }
   .panel-accounts .rem-app .cal-dow{ font-size: 8px; padding: 3px 0 5px; }
-  .panel-accounts .rem-app .cal-head{ padding: 6px 8px; margin-bottom: 9px; gap: 6px; }
+  .panel-accounts .rem-app .cal-head{ padding: 0 0 8px; margin-bottom: 8px; gap: 6px; }
   .panel-accounts .rem-app .cal-title{ font-size: 12px; }
-  .panel-accounts .rem-app .cal-nav{ width: 25px; height: 25px; }
-  .panel-accounts .rem-app .cal-legend{ font-size: 8.5px; gap: 5px 10px; padding: 7px 2px 2px; }
+  .panel-accounts .rem-app .cal-nav{ width: 25px; height: 25px; border-radius: 7px; }
+  .panel-accounts .rem-app .cal-legend{ font-size: 8.5px; gap: 5px 11px; padding: 8px 2px 2px; }
   .panel-accounts .rem-app .cal-detail{ padding: 9px 12px 12px; }
   .panel-accounts .rem-app .cal-detail-item{ font-size: 10.5px; gap: 6px; padding: 5px 6px; }
   .panel-accounts .rem-app .cal-detail-item > svg{ display: none; }
   .panel-accounts .rem-app .dash-filters{ padding: 10px 12px; gap: 6px; margin-bottom: 12px; }
   .panel-accounts .rem-app .pill-f{ font-size: 10.5px; padding: 4px 11px; }
   .panel-accounts .rem-app .dash-filters-label{ font-size: 9.5px; }
-  .panel-accounts .rem-app .cat-sections{
-    grid-template-columns: 1fr;
-    grid-template-areas:
-      "cat-recharge"
-      "cat-utility"
-      "cat-postpaid"
-      "cat-property"
-      "cat-rent"
-      "cat-finance";
-    gap: 12px;
-    margin-bottom: 14px;
-  }
   .panel-accounts .rem-app .cat-grid{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 11px 12px 12px; }
-  .panel-accounts .rem-app .cat-tile{ min-height: 100px; padding: 8px 5px 9px; border-radius: 12px; }
-  .panel-accounts .rem-app .cat-ico{ width: 32px; height: 32px; }
-  .panel-accounts .rem-app .cat-label{ font-size: 10px; }
-  .panel-accounts .rem-app .dash-cat-tile-status .tile-st{ font-size: 7.5px; padding: 1px 5px; }
+  .panel-accounts .rem-app .cat-tile{ padding: 9px 10px 10px; border-radius: 11px; }
+  .panel-accounts .rem-app .cat-ico{ width: 28px; height: 28px; border-radius: 8px; }
+  .panel-accounts .rem-app .cat-label{ font-size: 10.5px; min-height: 27px; }
   .panel-accounts .rem-app .cat-modal{ max-width: 100%; border-radius: 14px 14px 0 0; max-height: 90vh; }
   .panel-accounts .rem-app .cat-modal-overlay{ padding: 0; align-items: flex-end; }
   .panel-accounts .rem-app .cat-modal-head{ padding: 13px 16px; }

@@ -379,6 +379,8 @@ Archana to Pooja 8:30pm task: old donors call karo
 Maya ko revoke karo             single → direct revoke
 Maya ke jagah Pooja ko dalo     revoke + replace same station
 revoke Maya and assign Pooja
+aaj ke assignments              aaj ke saare assignments
+Maya ko BSCT ka BFD fresh station do   latest khali station (permanent)
 
 Server default expiry: 7:30pm (agar time na do)
 Multiple stations: number (1/2) ya station code reply karo

@@ -75,6 +75,12 @@ export default function DonePage({ application, onReset }) {
           </Link>
         )}
 
+        {active?.status === 'APPROVED' && (
+          <Link className="btn-primary" to={`/renew/${active.ref}`}>
+            Renew online
+          </Link>
+        )}
+
         {active && (
           <div className="track-card">
             <div className="track-row">

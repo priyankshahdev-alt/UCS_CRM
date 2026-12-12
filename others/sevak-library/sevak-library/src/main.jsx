@@ -5,6 +5,7 @@ import App from './App.jsx'
 import './index.css'
 
 const ResumePayPage = lazy(() => import('./ResumePayPage.jsx'))
+const RenewPayPage = lazy(() => import('./RenewPayPage.jsx'))
 
 function RouteFallback() {
   return (
@@ -21,6 +22,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <Routes>
           <Route path="/" element={<App />} />
           <Route path="/pay/:ref" element={<ResumePayPage />} />
+          <Route path="/renew/:ref" element={<RenewPayPage />} />
         </Routes>
       </Suspense>
     </HashRouter>

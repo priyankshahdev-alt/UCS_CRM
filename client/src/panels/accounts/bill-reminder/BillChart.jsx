@@ -15,11 +15,9 @@ const PERIODS = [
   { key: 'yearly', label: 'Yearly' },
 ]
 
-const GRID = '#eef2f7'
-const AXIS = '#94a3b8'
-const BAR_MUTED = '#93c5fd'
-const BAR_CURRENT = '#2563eb'
-const BAR_CURRENT_DEEP = '#1d4ed8'
+const GRID = '#edf0f4'
+const AXIS = '#6b7280'
+const BAR_CURRENT = '#1d4ed8'
 const BAR_GRAD_ID = 'bcBarGrad'
 
 function toDate(v) {
@@ -200,8 +198,8 @@ export default function BillChart({ reminders = [] }) {
             <BarChart data={buckets} margin={{ top: 18, right: 8, left: 4, bottom: 0 }} barCategoryGap="28%">
               <defs>
                 <linearGradient id={BAR_GRAD_ID} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#60a5fa" stopOpacity="1" />
-                  <stop offset="100%" stopColor={BAR_MUTED} stopOpacity="0.55" />
+                  <stop offset="0%" stopColor="#b9c7dd" stopOpacity="1" />
+                  <stop offset="100%" stopColor="#dbe3ee" stopOpacity="0.7" />
                 </linearGradient>
               </defs>
               <CartesianGrid vertical={false} stroke={GRID} strokeDasharray="3 5" />
@@ -209,18 +207,18 @@ export default function BillChart({ reminders = [] }) {
                 dataKey="label"
                 axisLine={false}
                 tickLine={false}
-                tick={{ fontSize: 11, fill: AXIS, fontWeight: 600 }}
+                tick={{ fontSize: 11, fill: AXIS, fontWeight: 600, fontFamily: 'inherit' }}
                 dy={6}
               />
               <YAxis
                 axisLine={false}
                 tickLine={false}
                 width={52}
-                tick={{ fontSize: 10.5, fill: AXIS }}
+                tick={{ fontSize: 10.5, fill: AXIS, fontFamily: 'inherit' }}
                 tickFormatter={compact}
               />
-              <Tooltip cursor={{ fill: 'rgba(37,99,235,0.06)' }} content={<ChartTip />} />
-              <Bar dataKey="value" radius={[8, 8, 2, 2]} maxBarSize={58} isAnimationActive animationDuration={750} animationEasing="ease-out">
+              <Tooltip cursor={{ fill: 'rgba(16,24,40,0.04)' }} content={<ChartTip />} />
+              <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={46} isAnimationActive={false}>
                 {buckets.map((b) => (
                   <Cell key={b.key} fill={b.now ? BAR_CURRENT : `url(#${BAR_GRAD_ID})`} />
                 ))}

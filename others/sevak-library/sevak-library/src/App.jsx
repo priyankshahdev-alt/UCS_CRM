@@ -3,7 +3,7 @@ import { FORM_META, SECTIONS, MEMBERSHIP_PRICES } from './formConfig.js'
 import { validateField, validateIdentityDocument } from './validate.js'
 import { buildInitialValues, computeEndDate } from './formUtils.js'
 import { submitApplication, sendPaymentReminder } from './api.js'
-import CheckoutPage from './CheckoutPage.jsx'
+import RenewPayPage from './RenewPayPage.jsx'
 import DonePage from './DonePage.jsx'
 import SignaturePad from './SignaturePad.jsx'
 
@@ -376,10 +376,11 @@ export default function App() {
 
   if (stage === 'checkout') {
     return (
-      <CheckoutPage
+      <RenewPayPage
+        mode="application"
         application={application}
-        onDone={(updated) => {
-          setApplication(updated)
+        onPaid={() => {
+          setApplication((current) => (current ? { ...current, status: 'PAYMENT_SUBMITTED' } : current))
           setStage('done')
         }}
       />
