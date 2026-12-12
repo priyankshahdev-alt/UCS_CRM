@@ -216,6 +216,7 @@ const CS = 'http://localhost:9999';
 const SERVICES = [
   { key:'backend',  label:'Backend',  sub:'(Node/Express)', port:5000, cmd:'cd backend; node src/index.js', tag:'node / express' },
   { key:'youpi',    label:'YouPI Gateway', sub:'(payments)', port:6200, cmd:'cd you-backend; node src/server.js', tag:'node / youpi' },
+  { key:'cloudflared', label:'Cloudflare Tunnel', sub:'(public)', port:443, cmd:'cloudflared tunnel run ucs-server', tag:'cloudflare' },
   { key:'frontend', label:'Frontend', sub:'(Vite)', port:5173, cmd:'cd client; npm run dev -- --host', tag:'npm / vite' },
   { key:'webhook',  label:'Webhook Server', sub:'', port:9000, cmd:'node others/status/webhook-server.js', tag:'auto-pull' },
   { key:'openwa',   label:'WhatsApp', sub:'(API)', port:3002, cmd:'cd whatsapp; npm run start:dev', tag:'nest / whatsapp' },
@@ -225,7 +226,7 @@ const SERVICES = [
 const ICON_ON  = '<svg class="w-3 h-3 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>';
 const ICON_OFF = '<svg class="w-3 h-3 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M6 18L18 6M6 6l12 12"/></svg>';
 
-let state = { backend:false, youpi:false, frontend:false, webhook:false, openwa:false, tunnel:false, backendInfo:null, openwaInfo:null, tunnelUrl:null };
+let state = { backend:false, youpi:false, cloudflared:false, frontend:false, webhook:false, openwa:false, tunnel:false, backendInfo:null, openwaInfo:null, tunnelUrl:null };
 
 function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
@@ -247,7 +248,7 @@ function shortCommitTime(iso) {
 function renderServices() {
   const grid = document.getElementById('serviceGrid');
   grid.innerHTML = SERVICES.map(s => {
-    const controls = (s.key === 'backend' || s.key === 'youpi' || s.key === 'frontend' || s.key === 'openwa')
+    const controls = (s.key === 'backend' || s.key === 'youpi' || s.key === 'cloudflared' || s.key === 'frontend' || s.key === 'openwa')
       ? '<div class="flex items-center gap-1 shrink-0">' +
           '<button type="button" class="px-2 py-0.5 rounded border border-emerald-800/60 bg-emerald-950/50 text-emerald-300 hover:bg-emerald-900/60 text-[10px] font-semibold transition-colors disabled:opacity-40" onclick="serviceAction(\''+s.key+'\',\'start\',this)">Start</button>' +
           '<button type="button" class="px-2 py-0.5 rounded border border-rose-800/60 bg-rose-950/40 text-rose-300 hover:bg-rose-900/50 text-[10px] font-semibold transition-colors disabled:opacity-40" onclick="serviceAction(\''+s.key+'\',\'stop\',this)">Stop</button>' +
@@ -332,6 +333,7 @@ function updateServices() {
     if (up) {
       if (s.key === 'backend') statusText = 'Online — db: ' + (state.backendInfo?.db || 'ok') + (state.backendInfo?.commit ? ', commit: ' + state.backendInfo.commit : '');
       else if (s.key === 'youpi') statusText = 'Online — payment gateway :6200';
+      else if (s.key === 'cloudflared') statusText = 'Online — tunnel connected to Cloudflare';
       else if (s.key === 'frontend') statusText = 'Online';
       else if (s.key === 'webhook') statusText = 'Online — auto-pull polling every 30s';
       else if (s.key === 'openwa') {
@@ -488,6 +490,7 @@ async function checkAll() {
     state.backend = !!(d.backend && d.backend.status === 'ok');
     state.backendInfo = d.backend;
     state.youpi = !!d.youpi;
+    state.cloudflared = !!d.cloudflared;
     state.frontend = !!d.frontend;
     state.webhook = !!d.webhook;
     state.openwa = !!(d.openwa && d.openwa.status === 'ok');
@@ -496,13 +499,13 @@ async function checkAll() {
     state.tunnelUrl = d.tunnel ? (d.tunnel.public_url || null) : null;
     updateServices();
 
-    const up = [state.backend, state.youpi, state.frontend, state.webhook, state.openwa, state.tunnel].filter(Boolean).length;
+    const up = [state.backend, state.youpi, state.cloudflared, state.frontend, state.webhook, state.openwa, state.tunnel].filter(Boolean).length;
     const badge = document.getElementById('statusBadge');
-    if (up === 6) { badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'; badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 badge-dot"></span> 6/6 Services Online'; }
-    else if (up === 0) { badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20'; badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-rose-500 badge-dot"></span> 0/6 Services Down'; }
-    else { badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20'; badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500 badge-dot"></span> '+up+'/6 Services Degraded'; }
+    if (up === 7) { badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'; badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 badge-dot"></span> 7/7 Services Online'; }
+    else if (up === 0) { badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20'; badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-rose-500 badge-dot"></span> 0/7 Services Down'; }
+    else { badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20'; badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-500 badge-dot"></span> '+up+'/7 Services Degraded'; }
   } catch {
-    state.backend = state.youpi = state.frontend = state.webhook = state.openwa = state.tunnel = false;
+    state.backend = state.youpi = state.cloudflared = state.frontend = state.webhook = state.openwa = state.tunnel = false;
     state.openwaInfo = null;
     updateServices();
     const badge = document.getElementById('statusBadge');

@@ -52,10 +52,10 @@ function startChild() {
   child.on('error', (e) => add('[log-host] failed to start: ' + e.message));
   child.on('exit', (code, signal) => {
     add('[log-host] ' + name + ' exited (' + (signal || code) + ')');
-    // The payment gateway must survive a cold boot (Postgres takes a moment to
-    // accept connections) and transient crashes. Other services keep the old
-    // behaviour: if they exit, they stay exited until someone starts them.
-    if (name === 'youpi') {
+    // Long-running infrastructure must survive crashes: the payment gateway
+    // and the public tunnel. Other services keep the old behaviour: if they
+    // exit, they stay exited until someone starts them.
+    if (name === 'youpi' || name === 'cloudflared') {
       add('[log-host] ' + name + ' restarting in 15s...');
       setTimeout(startChild, 15000);
     }
