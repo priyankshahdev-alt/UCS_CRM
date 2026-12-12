@@ -1,5 +1,5 @@
 name: scrapper
-description: "UCS GPay transaction scraper: unlocks the phone, opens Google Pay, reads payment history and uploads to the UCS CRM backend."
+description: "Scraper Pay: UCS GPay transaction scraper + Sevak Library SMS payment observer in one app."
 publish_to: 'none'
 
 # The following defines the version and build number for your application.
@@ -34,6 +34,10 @@ dependencies:
   cupertino_icons: ^1.0.8
   http: ^1.5.0
   shared_preferences: ^2.3.0
+  web_socket_channel: ^3.0.3
+  mobile_scanner: ^5.2.3
+  image_picker: ^1.1.2
+  tabler_icons_plus: ^3.52.0
 
 dev_dependencies:
   flutter_test:
@@ -56,6 +60,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/scraper_pay_logo.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:

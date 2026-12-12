@@ -189,6 +189,7 @@ function restartServices() {
     // in-memory log host, so restarting means replacing the host too.
     const services = [
       { name: 'backend', port: 5000 },
+      { name: 'youpi', port: 6200 },
       { name: 'frontend', port: 5173 },
     ];
 

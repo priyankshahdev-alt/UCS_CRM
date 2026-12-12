@@ -169,6 +169,7 @@ function serializeOrder(row, session, app) {
       membershipId: source.membership_id || '',
       plan: source.membership_type || '',
       email: source.email || '',
+      startDate: source.start_date ? String(source.start_date).slice(0, 10) : null,
       endDate: row.period_end,
     },
     expiresAt: session?.expiresAt || null,

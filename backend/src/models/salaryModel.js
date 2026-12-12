@@ -8,8 +8,27 @@ import { LIVE_LOAN_STATUSES } from './loanModel.js';
 import { getLeavesInRange } from './leaveModel.js';
 import { getAbsenceProofsInRange } from './absenceProofModel.js';
 import { getLateRollbacksForMonth } from './lateRollbackModel.js';
+import { getTargetsForWorkersMonth, getLatestTargetsBeforeMonthForWorkers } from './froTargetModel.js';
+import { resolveMonthlyTarget } from '../services/froMonthlyTarget.js';
 
 const SALARY_COMPENSATIONS_KEY = 'accounts_salary_compensations';
+
+// The salary file's "New Target" cell for one row. FROs go through the SAME
+// resolver every other target surface uses (manual for this month → auto tier →
+// carried forward), so the file can never print a different number than the FRO
+// Targets screen. Non-FRO departments have no collection target and stay 0.
+export function resolveSalaryExportTarget({
+  department,
+  joiningDate,
+  salary,
+  currentRow = null,
+  priorRow = null,
+  refDate = new Date(),
+}) {
+  if (String(department || '') !== 'FRO') return 0;
+  const resolved = resolveMonthlyTarget({ joiningDate, salary, currentRow, priorRow, refDate });
+  return Number(resolved.target) || 0;
+}
 
 // Leaves + absence proofs for a month, grouped by worker. Used by both
 // computePaidDays call sites so an unauthorized absence can forfeit the
@@ -683,41 +702,48 @@ export const getPagarExportData = async (month) => {
   };
   const includedWorkerIds = new Set(workers.filter(hasExportRow).map((w) => w.id));
 
-  // 3. Targets for month — manual fro_monthly_targets (latest per worker) wins over auto incentive_targets
-  // fro_monthly_targets stores month as first-of-month (YYYY-MM-01), matching our startDate
-  // Exclude target_amount = 0 (phantom rows created by achieved_target/incentive upserts)
-  const { data: manualTargets, error: mtErr } = await db
-    .from('fro_monthly_targets')
-    .select('fro_worker_id, target_amount, created_at')
-    .eq('month', startDate)
-    .gt('target_amount', 0)
-    .order('created_at', { ascending: false });
-  if (mtErr) throw mtErr;
-  
-  // Take latest created_at row per worker (mirrors getTargetByWorker in froTargetModel.js)
-  const manualTargetByWorker = {};
-  for (const t of manualTargets || []) {
-    if (!manualTargetByWorker[t.fro_worker_id]) {
-      manualTargetByWorker[t.fro_worker_id] = parseFloat(t.target_amount);
-    }
-  }
+  // 3. Targets for the month — resolved through the ONE shared rule
+  // (services/froMonthlyTarget.resolveMonthlyTarget), exactly like the FRO
+  // Targets screen, the FRO panel, the NGO board and the leaderboard.
+  //
+  // The old code read only the exact month's fro_monthly_targets row and else
+  // fell back to `incentive_targets` — which is populated with auto figures
+  // (salary x 1 / 2.5 / 3). So a target set for another month (or carried
+  // forward from one) printed here as a salary multiplier while every other
+  // screen showed the real number. It also never carried a month-4+ FRO's last
+  // target into this month. Both are gone now that this path uses the resolver.
+  const froWorkerIds = workers
+    .filter((w) => String(w.department || '') === 'FRO')
+    .map((w) => w.id);
 
-  // Fallback: auto-generated incentive_targets
-  const { data: autoTargets, error: atErr } = await db
-    .from('incentive_targets')
-    .select('worker_id, target_amount, month')
-    .gte('month', startDate)
-    .lte('month', endDate)
-    .gt('target_amount', 0)
-    .order('month', { ascending: false });
-  if (atErr) throw atErr;
-  
-  const targetByWorker = { ...manualTargetByWorker };
-  for (const t of autoTargets) {
-    if (!targetByWorker[t.worker_id]) {
-      targetByWorker[t.worker_id] = parseFloat(t.target_amount);
+  const currentTargetMap = await getTargetsForWorkersMonth(froWorkerIds, startDate);
+  const priorTargetMap = await getLatestTargetsBeforeMonthForWorkers(froWorkerIds, startDate);
+
+  // Legacy manual incentive_targets (a figure a human typed, is_auto_generated
+  // = false) still count when this month has no fro_monthly_targets row. Auto
+  // rows are deliberately ignored — that is the salary-multiplier noise this
+  // export used to print. Tolerant of older table shapes.
+  const manualIncentiveByWorker = {};
+  try {
+    const { data: legacyManual, error: legacyErr } = await db
+      .from('incentive_targets')
+      .select('worker_id, target_amount, month, is_auto_generated, created_at')
+      .eq('month', startDate)
+      .eq('is_auto_generated', false)
+      .gt('target_amount', 0)
+      .order('created_at', { ascending: false });
+    if (!legacyErr) {
+      for (const t of legacyManual || []) {
+        if (!manualIncentiveByWorker[t.worker_id]) {
+          manualIncentiveByWorker[t.worker_id] = {
+            month: t.month,
+            target_amount: t.target_amount,
+            achieved_target: null,
+          };
+        }
+      }
     }
-  }
+  } catch (_) { /* tolerate legacy table variants */ }
 
   // 4. Attendance data (reuse getPresentDaysByMonth logic)
   const { data: attRecords, error: aErr } = await db
@@ -1000,7 +1026,21 @@ export const getPagarExportData = async (month) => {
       lateRollbackMinutes: lateRollbacksByWorker[w.id] || 0,
     });
 
-    const target = targetByWorker[w.id] || 0;
+    // The resolver is the FRO rule; every other department keeps the old
+    // behaviour of no collection target.
+    const target = resolveSalaryExportTarget({
+      department: w.department,
+      joiningDate: w.created_at,
+      salary,
+      // A fro_monthly_targets row for this month wins; otherwise a legacy manual
+      // incentive_targets figure; otherwise the resolver derives / carries
+      // forward exactly like the FRO Targets screen.
+      currentRow: currentTargetMap.get(String(w.id))
+        || manualIncentiveByWorker[w.id]
+        || null,
+      priorRow: priorTargetMap.get(String(w.id)) || null,
+      refDate: new Date(startDate),
+    });
     const achieved = collectionByWorker[w.id] || 0;
     const perDay = salary / daysInMonth;
     const netPresentDays = attResult.totalDueDays;

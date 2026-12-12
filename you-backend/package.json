@@ -12,6 +12,7 @@
     "dev": "node --watch src/server.js",
     "check": "node --check src/server.js && node --check src/proxy.js",
     "smoke": "node scripts/smoke.mjs",
-    "install:vendor": "npm --prefix vendor/youpi-pg install --omit=dev --no-audit --no-fund --allow-git=all"
+    "simulate-paid": "node scripts/simulate-paid.mjs",
+    "install:vendor": "npm --prefix vendor/youpi-pg install --omit=dev --no-audit --no-fund"
   }
 }

@@ -58,13 +58,17 @@ const schema = 'youpi';
 if (String(process.env.YOUPI_DB_SCHEMA || 'youpi').trim() !== 'youpi') {
   console.warn('[you-backend] YOUPI_DB_SCHEMA is fixed to "youpi" by the bundled schema; ignoring the override.');
 }
-const publicPort = numberEnv('YOUPI_PUBLIC_PORT', 6200);
+const publicPort = numberEnv('PORT', numberEnv('YOUPI_PUBLIC_PORT', 6200));
 const paymentPort = numberEnv('PAYMENT_API_PORT', 6100);
 const checkoutPort = numberEnv('CHECKOUT_PORTAL_PORT', 7000);
 const adminPort = numberEnv('MERCHANT_ADMIN_PORT', 6001);
 const bindHost = String(process.env.YOUPI_BIND_HOST || '127.0.0.1').trim();
 const publicHost = String(process.env.YOUPI_PUBLIC_HOST || '0.0.0.0').trim();
-const publicBase = String(process.env.YOUPI_PUBLIC_BASE_URL || `http://localhost:${publicPort}`).replace(/\/+$/, '');
+const publicBase = String(
+  process.env.YOUPI_PUBLIC_BASE_URL ||
+  process.env.RENDER_EXTERNAL_URL ||
+  `http://localhost:${publicPort}`,
+).replace(/\/+$/, '');
 const webhookUrl = required('YOUPI_WEBHOOK_URL');
 const webhookSecret = required('YOUPI_WEBHOOK_SECRET');
 const adminToken = required('ADMIN_API_TOKEN');

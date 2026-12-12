@@ -40,17 +40,28 @@ function sink() {
 
 add('=== ' + new Date().toISOString() + ' starting ' + name + ' ===');
 
-const child = spawn(def.cmd, def.args, {
-  cwd: def.cwd,
-  windowsHide: true,
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
+function startChild() {
+  const child = spawn(def.cmd, def.args, {
+    cwd: def.cwd,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
 
-child.stdout.on('data', sink());
-child.stderr.on('data', sink());
-child.on('error', (e) => add('[log-host] failed to start: ' + e.message));
-child.on('exit', (code, signal) => add('[log-host] ' + name + ' exited (' + (signal || code) + ')'));
-
+  child.stdout.on('data', sink());
+  child.stderr.on('data', sink());
+  child.on('error', (e) => add('[log-host] failed to start: ' + e.message));
+  child.on('exit', (code, signal) => {
+    add('[log-host] ' + name + ' exited (' + (signal || code) + ')');
+    // The payment gateway must survive a cold boot (Postgres takes a moment to
+    // accept connections) and transient crashes. Other services keep the old
+    // behaviour: if they exit, they stay exited until someone starts them.
+    if (name === 'youpi') {
+      add('[log-host] ' + name + ' restarting in 15s...');
+      setTimeout(startChild, 15000);
+    }
+  });
+}
+startChild();
 const server = http.createServer((req, res) => {
   if (req.url.startsWith('/log')) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });

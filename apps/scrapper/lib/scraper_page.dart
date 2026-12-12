@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
 import 'channel.dart';
+import 'pay/pay_shell.dart';
+import 'pay/state/app_state.dart';
 import 'settings_page.dart';
 
 class ScraperPage extends StatefulWidget {
@@ -216,15 +218,57 @@ class _ScraperPageState extends State<ScraperPage> {
         backgroundColor: const Color(0xFFF7F7F8),
         surfaceTintColor: Colors.transparent,
         titleSpacing: 20,
-        title: const Text(
-          'Scraper',
-          style: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.5,
-          ),
+        title: Row(
+          children: [
+            Image.asset(
+              'assets/scraper_pay_logo.png',
+              width: 28,
+              height: 28,
+              filterQuality: FilterQuality.high,
+            ),
+            const SizedBox(width: 9),
+            const Text(
+              'Scraper Pay',
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.5,
+              ),
+            ),
+          ],
         ),
         actions: [
+          Builder(
+            builder: (context) {
+              final pay = AppScope.of(context);
+              final active = pay.config.isConfigured && pay.config.enabled;
+              return TextButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const PayShell()),
+                ),
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const Icon(Icons.account_balance_wallet_outlined, size: 21),
+                    if (active)
+                      Positioned(
+                        right: -2,
+                        top: -1,
+                        child: Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF22C55E),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                label: const Text('Pay'),
+              );
+            },
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 14),
             child: IconButton(

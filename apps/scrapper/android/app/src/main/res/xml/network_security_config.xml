@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Main backend is the Tailscale HTTPS host (permitted by default via
-         system trust anchors). Cleartext is only allowed to the local dev
-         machine, so plain http://192.168.1.100:5000 works on the same WiFi. -->
-    <base-config cleartextTrafficPermitted="false" />
+    <!-- Local CRM and YouPI gateway often run on a LAN address. The app still
+         uses HTTPS for production hosts; cleartext is allowed so a sideloaded
+         build can talk to http://192.168.x.x:5000 and :6200. -->
+    <base-config cleartextTrafficPermitted="true" />
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">192.168.1.100</domain>
         <domain includeSubdomains="false">localhost</domain>
