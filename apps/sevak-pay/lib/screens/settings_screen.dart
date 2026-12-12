@@ -440,7 +440,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     autocorrect: false,
                     style: const TextStyle(fontSize: 13),
                     decoration: const InputDecoration(
-                      hintText: 'https://pay.beingsevak.org',
+                      hintText: 'https://youpi.acticosinfotech.com',
                     ),
                     validator: (value) {
                       final text = value?.trim() ?? '';

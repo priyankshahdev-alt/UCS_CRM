@@ -425,21 +425,68 @@ export default function Onboarding() {
     } catch (err) { showToast('Failed: ' + err.message, 'error') } finally { setLoading(false) }
   }
 
-  // Opens the employee's own Gmail compose window. From: is their signed-in
-  // Google account, so the mail genuinely comes from them. Gmail does not allow
-  // a compose URL to attach a file, so the signed PDF is linked in the body and
-  // a separate Download button is offered.
+  // Opens the Gmail APP when the device has it, instead of the web inbox.
+  //   Android: intent:// targeted at com.google.android.gm, with the web
+  //            compose URL as browser fallback.
+  //   iOS:     Gmail's compose scheme, falling back to the default mail app if
+  //            the Gmail app is not installed (the page goes hidden when an app
+  //            opens, which is what the timeout checks).
+  //   Desktop: Gmail web compose.
+  // Gmail's compose URL cannot attach a file; the signed PDF link stays in the
+  // message body.
   const openGmail = () => {
     if (!shareInfo?.hr_mail_to) {
-      showToast('HR email is not configured. Download the PDF and send it to HR.', 'error')
+      showToast('HR email is not configured.', 'error')
       return
     }
-    const to = encodeURIComponent(shareInfo.hr_mail_to)
-    const cc = encodeURIComponent(shareInfo.employee_email || '')
-    const su = encodeURIComponent(shareInfo.mail_subject || 'Signed onboarding form')
-    const body = encodeURIComponent(shareInfo.mail_body || '')
-    const url = `https://mail.google.com/mail/?view=cm&fs=1&to=${to}${cc ? `&cc=${cc}` : ''}&su=${su}&body=${body}`
-    window.open(url, '_blank', 'noopener,noreferrer')
+    const to = shareInfo.hr_mail_to
+    const cc = shareInfo.employee_email || ''
+    const subject = shareInfo.mail_subject || 'Signed onboarding form'
+    const body = shareInfo.mail_body || ''
+
+    const webUrl =
+      `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}` +
+      `${cc ? `&cc=${encodeURIComponent(cc)}` : ''}` +
+      `&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+
+    const mailtoUrl =
+      `mailto:${encodeURIComponent(to)}?` +
+      `${cc ? `cc=${encodeURIComponent(cc)}&` : ''}` +
+      `subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+
+    const ua = navigator.userAgent || ''
+
+    if (/Android/i.test(ua)) {
+      const query =
+        `to=${encodeURIComponent(to)}` +
+        `${cc ? `&cc=${encodeURIComponent(cc)}` : ''}` +
+        `&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+      const intent =
+        `intent://send?${query}#Intent;scheme=mailto;package=com.google.android.gm;` +
+        `S.browser_fallback_url=${encodeURIComponent(webUrl)};end`
+      window.location.href = intent
+      return
+    }
+
+    if (/iPhone|iPad|iPod/i.test(ua)) {
+      // Gmail's iOS compose route. The page becoming hidden means Gmail opened,
+      // so the fallback only fires when the app is missing.
+      const gmail =
+        `googlegmail:///co?to=${encodeURIComponent(to)}` +
+        `${cc ? `&cc=${encodeURIComponent(cc)}` : ''}` +
+        `&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+      const startedAt = Date.now()
+      window.location.href = gmail
+      setTimeout(() => {
+        const stillHere = document.visibilityState === 'visible'
+        if (stillHere && Date.now() - startedAt < 3000) {
+          window.location.href = mailtoUrl
+        }
+      }, 1500)
+      return
+    }
+
+    window.open(webUrl, '_blank', 'noopener,noreferrer')
   }
 
   // Non-Gmail fallback: the OS mail app, pre-filled the same way.

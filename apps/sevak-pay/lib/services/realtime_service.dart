@@ -22,7 +22,7 @@ class RealtimeService {
 
   /// The Worker, not the payment gateway: the gateway runs on Render separately.
   static const String _defaultOrigin =
-      'https://pay.beingsevak.org';
+      'https://youpi.acticosinfotech.com';
   static const String _buildOrigin = String.fromEnvironment(
     'REALTIME_BASE_URL',
     defaultValue: _defaultOrigin,

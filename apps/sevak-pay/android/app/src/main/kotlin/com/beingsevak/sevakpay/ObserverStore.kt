@@ -30,7 +30,7 @@ data class ObserverConfig(
         get() = baseUrl.isNotBlank() && (observerToken.isNotBlank() || isPaired)
 
     companion object {
-        const val DEFAULT_BASE_URL = "https://pay.beingsevak.org"
+        const val DEFAULT_BASE_URL = "https://youpi.acticosinfotech.com"
     }
 }
 
@@ -124,10 +124,11 @@ class ObserverStore(context: Context) {
         // dedicated Sevak Library gateway instead of silently posting SMS to
         // the previous merchant.
         return value
-            .replace("movie-booking-1-fl6i.onrender.com", "pay.beingsevak.org")
-            .replace("movie-booking-nvmq.onrender.com", "pay.beingsevak.org")
-            .replace("movie-booking-2-3owk.onrender.com/youpi", "pay.beingsevak.org")
-            .replace("movie-booking-2-3owk.onrender.com", "pay.beingsevak.org")
+            .replace("movie-booking-1-fl6i.onrender.com", "youpi.acticosinfotech.com")
+            .replace("movie-booking-nvmq.onrender.com", "youpi.acticosinfotech.com")
+            .replace("movie-booking-2-3owk.onrender.com/youpi", "youpi.acticosinfotech.com")
+            .replace("movie-booking-2-3owk.onrender.com", "youpi.acticosinfotech.com")
+            .replace("pay.beingsevak.org", "youpi.acticosinfotech.com")
     }
 
     fun saveConfig(config: ObserverConfig) {
@@ -270,3 +271,4 @@ class ObserverStore(context: Context) {
         private const val MAX_EVENTS = 250
     }
 }
+

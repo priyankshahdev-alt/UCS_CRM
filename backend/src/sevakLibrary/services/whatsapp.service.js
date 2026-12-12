@@ -187,7 +187,7 @@ export async function getConfig({ fresh = false } = {}) {
     template: (stored.get(SETTINGS.template) || '').trim() || DEFAULT_TEMPLATE,
     last_run: (stored.get(SETTINGS.lastRun) || '').trim() || null,
     gateway_configured: isWhatsAppGatewayConfigured(),
-    public_app_url: String(process.env.SEVAK_PUBLIC_APP_URL || 'https://sevak-library.vercel.app').replace(/\/+$/, ''),
+    public_app_url: String(process.env.SEVAK_PUBLIC_APP_URL || 'https://being-library.vercel.app').replace(/\/+$/, ''),
     renew_path: String(process.env.SEVAK_RENEW_PATH || '/#/renew/{ref}'),
   }
   configCache = config

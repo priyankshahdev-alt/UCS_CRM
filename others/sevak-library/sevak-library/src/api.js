@@ -19,7 +19,7 @@ const BASE = import.meta.env.DEV
   ? (ENV_BASE || '/api/sevak-library')
   : (/^https?:\/\//i.test(ENV_BASE)
       ? ENV_BASE.replace(/\/$/, '')
-      : 'https://win-13itdvn82hk.tail703dea.ts.net/api/sevak-library')
+      : 'https://crm.acticosinfotech.com/api/sevak-library')
 
 async function request(path, options = {}) {
   const controller = new AbortController()

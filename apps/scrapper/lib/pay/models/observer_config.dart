@@ -15,7 +15,7 @@ class ObserverConfig {
     this.consentAccepted = false,
   });
 
-  /// Gateway origin, e.g. `https://pay.beingsevak.org`.
+  /// Gateway origin, e.g. `https://youpi.acticosinfotech.com`.
   final String baseUrl;
 
   /// Observer bearer token (`data/.secrets/observer_api_token`). Optional when
