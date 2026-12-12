@@ -10,5 +10,10 @@
   ],
   "engines": {
     "node": ">=24 <25"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true,
+    "protobufjs@8.8.1": true,
+    "protobufjs@7.6.6": true
   }
 }
